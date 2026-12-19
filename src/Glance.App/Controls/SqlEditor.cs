@@ -54,6 +54,15 @@ public sealed partial class SqlEditor : RichEditBox
     /// </summary>
     public string SelectedSql => _state.Text.Substring(_state.SelectionStart, _state.SelectionLength);
 
+    /// <summary>
+    /// Replaces the text, for example with a query from the history. The caret goes to the start.
+    /// </summary>
+    public void SetText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        Show(new EditorState(text, 0, 0));
+    }
+
     private static bool IsKeyDown(VirtualKey key)
     {
         return InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);

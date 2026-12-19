@@ -1,8 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Data.Common;
-using System.Diagnostics;
+using System.Globalization;
 
 using Glance.Core.Export;
+using Glance.Core.History;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Schema;
@@ -14,17 +15,20 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly IDatabaseProvider _provider;
     private readonly ConnectionStore _connectionStore;
+    private readonly QueryHistory _history;
     private readonly Func<Task<string?>> _pickDatabaseFile;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
+    private IReadOnlyList<HistoryEntry> _historyEntries = [];
+
+    // This connection reads the schema. Each tab has its own connection for its runs.
     private DbConnection? _connection;
-    private string _databaseName = "";
-    private TimeSpan _duration;
-    private SchemaObject? _tableToOpen;
+    private ConnectionProfile? _profile;
     private ConnectionProfile? _profileToOpen;
-    private string? _resultTableName;
+    private int _lastQueryNumber;
 
     /// <param name="provider">The provider that opens the database file.</param>
     /// <param name="connectionStore">Keeps the recent connections.</param>
+    /// <param name="history">Keeps the runs of all tabs.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
     /// <param name="pickSaveFile">
     /// Asks the user where to save a file. Gets a suggested file name without an extension, and the file types.
@@ -33,21 +37,22 @@ public sealed class MainViewModel : ObservableObject
     public MainViewModel(
         IDatabaseProvider provider,
         ConnectionStore connectionStore,
+        QueryHistory history,
         Func<Task<string?>> pickDatabaseFile,
         Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(connectionStore);
+        ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
         _provider = provider;
         _connectionStore = connectionStore;
+        _history = history;
         _pickDatabaseFile = pickDatabaseFile;
         _pickSaveFile = pickSaveFile;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
-        RunCommand = new AsyncRelayCommand(RunAsync, () => _connection is not null);
         ExportSchemaCommand = new AsyncRelayCommand(ExportSchemaAsync, () => _connection is not null);
-        ExportDataCommand = new AsyncRelayCommand(ExportDataAsync, () => Run is { ResultSets.Count: > 0 });
     }
 
     /// <summary>
@@ -61,19 +66,9 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<ConnectionProfile> RecentConnections { get; } = [];
 
     /// <summary>
-    /// Runs <see cref="SelectedSql"/> if it is not empty, else <see cref="Sql"/>.
-    /// </summary>
-    public AsyncRelayCommand RunCommand { get; }
-
-    /// <summary>
     /// Saves the schema as SQL, Markdown or JSON. The file extension that the user picks selects the format.
     /// </summary>
     public AsyncRelayCommand ExportSchemaCommand { get; }
-
-    /// <summary>
-    /// Saves all rows of the last result set as CSV, JSON or INSERT statements. The file extension selects the format.
-    /// </summary>
-    public AsyncRelayCommand ExportDataCommand { get; }
 
     /// <summary>
     /// The root nodes of the schema tree of the open database.
@@ -81,38 +76,40 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<SchemaNodeViewModel> SchemaNodes { get; } = [];
 
     /// <summary>
-    /// The text of the query editor.
+    /// The query tabs of the open database.
     /// </summary>
-    public string Sql
+    public ObservableCollection<QueryTabViewModel> Tabs { get; } = [];
+
+    public QueryTabViewModel? SelectedTab
     {
         get;
         set => SetProperty(ref field, value);
-    } = "";
+    }
 
     /// <summary>
-    /// The selected text of the query editor.
+    /// The history entries that contain <see cref="HistorySearch"/>, newest first.
     /// </summary>
-    public string SelectedSql { get; set; } = "";
+    public ObservableCollection<HistoryItem> HistoryItems { get; } = [];
 
     /// <summary>
-    /// <see langword="true"/> while a database is open. The editor and the results show only then.
+    /// The text to find in the history. The compare ignores case.
     /// </summary>
-    public bool IsDatabaseOpen => _connection is not null;
-
-    /// <summary>
-    /// The results of the last run, or <see langword="null"/>.
-    /// </summary>
-    public QueryRunViewModel? Run
+    public string HistorySearch
     {
         get;
-        private set
+        set
         {
             if (SetProperty(ref field, value))
             {
-                ExportDataCommand.NotifyCanExecuteChanged();
+                ShowHistory();
             }
         }
-    }
+    } = "";
+
+    /// <summary>
+    /// <see langword="true"/> while a database is open. The tabs show only then.
+    /// </summary>
+    public bool IsDatabaseOpen => _connection is not null;
 
     public string Status
     {
@@ -151,6 +148,137 @@ public sealed class MainViewModel : ObservableObject
         await OpenCommand.ExecuteAsync();
     }
 
+    /// <summary>
+    /// Opens a new, empty query tab and selects it.
+    /// </summary>
+    public async Task NewTabAsync()
+    {
+        await AddTabAsync(NextQueryName(), "");
+    }
+
+    /// <summary>
+    /// Closes a tab and its connection.
+    /// </summary>
+    public async Task CloseTabAsync(QueryTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        int index = Tabs.IndexOf(tab);
+        if (index < 0)
+        {
+            return;
+        }
+
+        Tabs.RemoveAt(index);
+        if (SelectedTab == tab)
+        {
+            SelectedTab = Tabs.Count > 0 ? Tabs[Math.Min(index, Tabs.Count - 1)] : null;
+        }
+
+        tab.SchemaChanged -= OnSchemaChanged;
+        await tab.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Opens a table or view in a new tab with the name of the object.
+    /// </summary>
+    public async Task OpenTableAsync(SchemaObject schemaObject)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        if (await AddTabAsync(schemaObject.Name, "") is { } tab)
+        {
+            await tab.OpenTableAsync(schemaObject);
+        }
+    }
+
+    /// <summary>
+    /// Opens the SQL of a history entry in a new tab.
+    /// </summary>
+    public async Task OpenFromHistoryAsync(HistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        await AddTabAsync(NextQueryName(), entry.Sql);
+    }
+
+    /// <summary>
+    /// Reads the history for the history list.
+    /// </summary>
+    public async Task LoadHistoryAsync()
+    {
+        try
+        {
+            _historyEntries = await _history.GetAllAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot read the history: {exception.Message}";
+        }
+
+        ShowHistory();
+    }
+
+    private void ShowHistory()
+    {
+        HistoryItems.Clear();
+        foreach (HistoryEntry entry in _historyEntries)
+        {
+            if (entry.Sql.Contains(HistorySearch, StringComparison.CurrentCultureIgnoreCase))
+            {
+                HistoryItems.Add(new HistoryItem(entry));
+            }
+        }
+    }
+
+    private string NextQueryName()
+    {
+        _lastQueryNumber++;
+        return string.Create(CultureInfo.CurrentCulture, $"Query {_lastQueryNumber}");
+    }
+
+    /// <returns>The new tab, or <see langword="null"/> if no database is open or the connection fails.</returns>
+    private async Task<QueryTabViewModel?> AddTabAsync(string header, string sql)
+    {
+        if (_profile is null)
+        {
+            return null;
+        }
+
+        // The user has full read and write access. Only agents get read-only connections.
+        DbConnection connection = _provider.CreateConnection(_profile, isReadOnly: false);
+        try
+        {
+            await connection.OpenAsync();
+        }
+        catch (DbException exception)
+        {
+            await connection.DisposeAsync();
+            Status = $"Cannot open a new tab: {exception.Message}";
+            return null;
+        }
+
+        QueryTabViewModel tab = new(header, sql, _provider, connection, _profile.DataSource, _history, _pickSaveFile);
+        tab.SchemaChanged += OnSchemaChanged;
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        return tab;
+    }
+
+    private async void OnSchemaChanged(object? sender, EventArgs e)
+    {
+        if (_connection is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadSchemaAsync(_connection, CancellationToken.None);
+        }
+        catch (DbException exception)
+        {
+            Status = $"Cannot read the schema: {exception.Message}";
+        }
+    }
+
     private async Task OpenAsync(CancellationToken cancellationToken)
     {
         ConnectionProfile? profile = _profileToOpen;
@@ -168,7 +296,6 @@ public sealed class MainViewModel : ObservableObject
 
         await CloseAsync();
 
-        // The user has full read and write access. Only agents get read-only connections.
         DbConnection connection = _provider.CreateConnection(profile, isReadOnly: false);
         int objectCount;
         try
@@ -184,11 +311,11 @@ public sealed class MainViewModel : ObservableObject
         }
 
         _connection = connection;
-        _databaseName = profile.Name;
-        RunCommand.NotifyCanExecuteChanged();
+        _profile = profile;
         ExportSchemaCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsDatabaseOpen));
-        Status = $"{_databaseName}: {objectCount} tables and views";
+        Status = $"{profile.Name}: {objectCount} tables and views";
+        await AddTabAsync(NextQueryName(), "");
         await AddRecentAsync(profile);
     }
 
@@ -216,32 +343,15 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Shows all rows of a table or view, page by page. The editor text does not change.
-    /// Does nothing while a run is active.
-    /// </summary>
-    public async Task OpenTableAsync(SchemaObject schemaObject)
-    {
-        ArgumentNullException.ThrowIfNull(schemaObject);
-        if (!RunCommand.CanExecute(null))
-        {
-            return;
-        }
-
-        // RunAsync uses this table 1 time. The run goes through RunCommand, so Cancel works for it too.
-        _tableToOpen = schemaObject;
-        await RunCommand.ExecuteAsync();
-    }
-
     private async Task ExportSchemaAsync(CancellationToken cancellationToken)
     {
-        if (_connection is null)
+        if (_connection is null || _profile is null)
         {
             return;
         }
 
         string? path = await _pickSaveFile(
-            $"{Path.GetFileNameWithoutExtension(_databaseName)}-schema",
+            $"{Path.GetFileNameWithoutExtension(_profile.Name)}-schema",
             [new("SQL script", ".sql"), new("Markdown", ".md"), new("JSON", ".json")]);
         if (path is null)
         {
@@ -253,9 +363,9 @@ public sealed class MainViewModel : ObservableObject
             IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(_provider, _connection, cancellationToken);
             string text = Path.GetExtension(path).ToUpperInvariant() switch
             {
-                ".MD" => SchemaExport.ToMarkdown(_databaseName, objects),
-                ".JSON" => SchemaExport.ToJson(_databaseName, objects),
-                _ => SchemaExport.ToSql(_databaseName, objects),
+                ".MD" => SchemaExport.ToMarkdown(_profile.Name, objects),
+                ".JSON" => SchemaExport.ToJson(_profile.Name, objects),
+                _ => SchemaExport.ToSql(_profile.Name, objects),
             };
             await File.WriteAllTextAsync(path, text, cancellationToken);
             Status = $"Exported {objects.Count} tables and views to {path}";
@@ -264,144 +374,6 @@ public sealed class MainViewModel : ObservableObject
         {
             Status = $"Error: {exception.Message}";
         }
-    }
-
-    private async Task ExportDataAsync(CancellationToken cancellationToken)
-    {
-        if (Run is not { ResultSets.Count: > 0 })
-        {
-            return;
-        }
-
-        // The last result set is the one that pages. A table that was opened from the tree gives the name for INSERT.
-        ResultSetViewModel result = Run.ResultSets[^1];
-        string table = _resultTableName ?? "query_result";
-        string? path = await _pickSaveFile(table, [new("CSV", ".csv"), new("JSON", ".json"), new("SQL INSERT statements", ".sql")]);
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            Status = "Exporting…";
-            await result.LoadAllAsync(cancellationToken);
-            IEnumerable<IReadOnlyList<object?>> rows = result.Rows.Select(r => r.Values);
-            await using (FileStream stream = File.Create(path))
-            {
-                switch (Path.GetExtension(path).ToUpperInvariant())
-                {
-                    case ".JSON":
-                        await DataExport.WriteJsonAsync(stream, result.Columns, rows, cancellationToken);
-                        break;
-                    case ".SQL":
-                        await DataExport.WriteInsertsAsync(stream, _provider, table, result.Columns, rows, cancellationToken);
-                        break;
-                    default:
-                        await DataExport.WriteCsvAsync(stream, result.Columns, rows, cancellationToken);
-                        break;
-                }
-            }
-
-            Status = $"Exported {result.Rows.Count:N0} rows to {path}";
-        }
-        catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
-        {
-            Status = $"Error: {exception.Message}";
-        }
-    }
-
-    private async Task RunAsync(CancellationToken cancellationToken)
-    {
-        SchemaObject? table = _tableToOpen;
-        _tableToOpen = null;
-        string sql = table is not null
-            ? $"SELECT * FROM {_provider.QuoteIdentifier(table.Name)}"
-            : string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql;
-        IReadOnlyList<string> batches = _provider.SplitBatches(sql);
-        if (_connection is null || batches.Count == 0)
-        {
-            return;
-        }
-
-        // Close the reader of the last run before the next run uses the connection.
-        await CloseRunAsync();
-        Status = "Running…";
-        Stopwatch stopwatch = Stopwatch.StartNew();
-        try
-        {
-            QueryRunViewModel run = await QueryRunViewModel.ExecuteAsync(_connection, batches, cancellationToken);
-            _duration = stopwatch.Elapsed;
-            if (run.ResultSets.Count > 0)
-            {
-                run.ResultSets[^1].RowsLoaded += OnRowsLoaded;
-            }
-
-            _resultTableName = table?.Name;
-            Run = run;
-            UpdateRunStatus();
-
-            // A batch without rows can be DDL, for example CREATE TABLE. A reload collapses the tree,
-            // so a run where every batch returned rows does not reload it.
-            if (run.ResultSets.Count != run.BatchCount)
-            {
-                await LoadSchemaAsync(_connection, cancellationToken);
-            }
-        }
-        catch (DbException exception)
-        {
-            Status = $"Error: {exception.Message}";
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            Status = "Cancelled.";
-        }
-    }
-
-    private void OnRowsLoaded(object? sender, EventArgs e)
-    {
-        UpdateRunStatus();
-    }
-
-    private void UpdateRunStatus()
-    {
-        if (Run is null)
-        {
-            return;
-        }
-
-        List<string> parts = [];
-        if (Run.Error is not null)
-        {
-            parts.Add(Run.BatchCount > 1
-                ? $"Error in statement {Run.Error.BatchIndex + 1}: {Run.Error.Message}"
-                : $"Error: {Run.Error.Message}");
-        }
-
-        if (Run.ResultSets.Count == 1)
-        {
-            ResultSetViewModel result = Run.ResultSets[0];
-            parts.Add($"{result.Rows.Count:N0} rows{(result.IsComplete ? "" : " (scroll to load more)")}");
-        }
-        else if (Run.ResultSets.Count > 1)
-        {
-            parts.Add($"{Run.ResultSets.Count} results{(Run.ResultSets[^1].IsComplete ? "" : " (scroll the last result to load more)")}");
-        }
-
-        if (Run.Error is null && (Run.RecordsAffected > 0 || Run.ResultSets.Count == 0))
-        {
-            parts.Add($"{Run.RecordsAffected:N0} rows affected");
-        }
-
-        parts.Add($"{_duration.TotalMilliseconds:N0} ms");
-
-        string? loadError = Run.ResultSets.Count > 0 ? Run.ResultSets[^1].LoadError : null;
-        if (loadError is not null)
-        {
-            parts.Add($"Error: {loadError}");
-        }
-
-        Status = string.Join(" · ", parts);
     }
 
     /// <returns>The number of tables and views.</returns>
@@ -418,28 +390,19 @@ public sealed class MainViewModel : ObservableObject
         return schema.Objects.Count;
     }
 
-    private async Task CloseRunAsync()
-    {
-        if (Run is not null)
-        {
-            if (Run.ResultSets.Count > 0)
-            {
-                Run.ResultSets[^1].RowsLoaded -= OnRowsLoaded;
-            }
-
-            await Run.DisposeAsync();
-            Run = null;
-        }
-    }
-
     private async Task CloseAsync()
     {
-        await CloseRunAsync();
+        foreach (QueryTabViewModel tab in Tabs.ToList())
+        {
+            await CloseTabAsync(tab);
+        }
+
+        _lastQueryNumber = 0;
         if (_connection is not null)
         {
             await _connection.DisposeAsync();
             _connection = null;
-            RunCommand.NotifyCanExecuteChanged();
+            _profile = null;
             ExportSchemaCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(IsDatabaseOpen));
         }
