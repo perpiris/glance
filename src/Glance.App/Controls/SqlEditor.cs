@@ -24,6 +24,11 @@ namespace Glance.App.Controls;
 /// </remarks>
 public sealed partial class SqlEditor : RichEditBox
 {
+    /// <summary>
+    /// The fixed height of 1 line, in pixels. The line numbers beside the editor use the same height.
+    /// </summary>
+    public const double LineHeight = 19;
+
     private readonly EditHistory _history = new();
     private EditorState _state = new("", 0, 0);
     private bool _isUpdating;
@@ -32,6 +37,12 @@ public sealed partial class SqlEditor : RichEditBox
     {
         Document.UndoLimit = 0;
         DisabledFormattingAccelerators = DisabledFormattingAccelerators.All;
+
+        // A fixed line height, so the line numbers stay beside their lines. RichEdit measures it in points.
+        ITextParagraphFormat paragraph = Document.GetDefaultParagraphFormat();
+        paragraph.SetLineSpacing(LineSpacingRule.Exactly, (float)(LineHeight * 0.75));
+        Document.SetDefaultParagraphFormat(paragraph);
+
         TextChanged += OnTextChanged;
         SelectionChanged += OnSelectionChanged;
         Paste += OnPaste;
@@ -118,10 +129,43 @@ public sealed partial class SqlEditor : RichEditBox
         }
     }
 
-    private async void OnPaste(object sender, TextControlPasteEventArgs e)
+    /// <summary>
+    /// Undoes the last step, as Ctrl+Z does.
+    /// </summary>
+    public void Undo()
     {
-        // Paste only plain text, without the fonts, colors or pictures of the source.
-        e.Handled = true;
+        if (_history.Undo(_state) is { } state)
+        {
+            Show(state);
+        }
+    }
+
+    /// <summary>
+    /// Does the last undone step again, as Ctrl+Y does.
+    /// </summary>
+    public void Redo()
+    {
+        if (_history.Redo(_state) is { } state)
+        {
+            Show(state);
+        }
+    }
+
+    public void Cut()
+    {
+        Document.Selection.Cut();
+    }
+
+    public void Copy()
+    {
+        Document.Selection.Copy();
+    }
+
+    /// <summary>
+    /// Pastes the text of the clipboard as plain text, as Ctrl+V does.
+    /// </summary>
+    public async Task PasteAsync()
+    {
         DataPackageView content = Clipboard.GetContent();
         if (!content.Contains(StandardDataFormats.Text))
         {
@@ -133,6 +177,18 @@ public sealed partial class SqlEditor : RichEditBox
         Document.Selection.Collapse(false);
     }
 
+    public void SelectAllText()
+    {
+        Document.Selection.Expand(TextRangeUnit.Story);
+    }
+
+    private async void OnPaste(object sender, TextControlPasteEventArgs e)
+    {
+        // Paste only plain text, without the fonts, colors or pictures of the source.
+        e.Handled = true;
+        await PasteAsync();
+    }
+
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (!IsKeyDown(VirtualKey.Control))
@@ -141,22 +197,15 @@ public sealed partial class SqlEditor : RichEditBox
         }
 
         bool shift = IsKeyDown(VirtualKey.Shift);
-        EditorState? state = e.Key switch
-        {
-            VirtualKey.Z when shift => _history.Redo(_state),
-            VirtualKey.Z => _history.Undo(_state),
-            VirtualKey.Y => _history.Redo(_state),
-            _ => null,
-        };
-
-        if (e.Key is VirtualKey.Z or VirtualKey.Y)
+        if ((e.Key == VirtualKey.Z && shift) || e.Key == VirtualKey.Y)
         {
             e.Handled = true;
+            Redo();
         }
-
-        if (state is { } target)
+        else if (e.Key == VirtualKey.Z)
         {
-            Show(target);
+            e.Handled = true;
+            Undo();
         }
     }
 

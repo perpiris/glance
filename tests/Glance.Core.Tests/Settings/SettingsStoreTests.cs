@@ -36,12 +36,21 @@ public sealed class SettingsStoreTests : IAppPaths, IDisposable
     [Fact]
     public async Task SaveAsyncKeepsTheSettingsForTheNextStart()
     {
-        await _store.SaveAsync(new AppSettings(TreeWidth: 412), TestContext.Current.CancellationToken);
+        await _store.SaveAsync(new AppSettings(TreeWidth: 412, AppTheme.Dark), TestContext.Current.CancellationToken);
 
         AppSettings settings = await new SettingsStore(this).GetAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(412, settings.TreeWidth);
+        Assert.Equal(new AppSettings(412, AppTheme.Dark), settings);
         Assert.False(File.Exists(FilePath + ".tmp"));
+    }
+
+    [Fact]
+    public async Task AFileWithoutAThemeReadsAsSystem()
+    {
+        Directory.CreateDirectory(DataFolder);
+        await File.WriteAllTextAsync(FilePath, """{ "treeWidth": 250 }""", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new AppSettings(250, AppTheme.System), await _store.GetAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

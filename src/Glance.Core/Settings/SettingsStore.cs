@@ -7,9 +7,20 @@ namespace Glance.Core.Settings;
 /// The settings of the window that the app keeps between starts.
 /// </summary>
 /// <param name="TreeWidth">The width of the schema tree pane, in pixels.</param>
-public sealed record AppSettings(double TreeWidth)
+/// <param name="Theme">The theme of the app. A file from before the themes has none, so it gets System.</param>
+public sealed record AppSettings(double TreeWidth, AppTheme Theme = AppTheme.System)
 {
     public static AppSettings Default { get; } = new(TreeWidth: 320);
+}
+
+/// <summary>
+/// The theme of the app. <see cref="System"/> follows the Windows setting.
+/// </summary>
+public enum AppTheme
+{
+    System,
+    Light,
+    Dark,
 }
 
 /// <summary>
@@ -57,6 +68,6 @@ public sealed class SettingsStore(IAppPaths paths)
     }
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AppSettings))]
 internal sealed partial class SettingsJsonContext : JsonSerializerContext;

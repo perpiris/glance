@@ -15,16 +15,16 @@ public static class SchemaTreeBuilder
     {
         ArgumentNullException.ThrowIfNull(schema);
 
-        SchemaNodeViewModel tables = BuildFolder("Tables", schema.Objects.Where(o => o.Kind == SchemaObjectKind.Table), getDetails);
+        SchemaNodeViewModel tables = BuildFolder("Tables", SchemaIcons.Table, schema.Objects.Where(o => o.Kind == SchemaObjectKind.Table), getDetails);
         // The tables show at once, as in the list before the tree.
         tables.IsExpanded = true;
-        return [tables, BuildFolder("Views", schema.Objects.Where(o => o.Kind == SchemaObjectKind.View), getDetails)];
+        return [tables, BuildFolder("Views", SchemaIcons.View, schema.Objects.Where(o => o.Kind == SchemaObjectKind.View), getDetails)];
     }
 
-    private static SchemaNodeViewModel BuildFolder(string text, IEnumerable<SchemaObject> objects, Func<SchemaObject, Task<ObjectDetails>> getDetails)
+    private static SchemaNodeViewModel BuildFolder(string text, string objectIcon, IEnumerable<SchemaObject> objects, Func<SchemaObject, Task<ObjectDetails>> getDetails)
     {
-        List<SchemaNodeViewModel> children = [.. objects.Select(o => new SchemaNodeViewModel(o.Name, "", () => LoadDetailsAsync(o, getDetails)) { SchemaObject = o })];
-        return new SchemaNodeViewModel(text, $"{children.Count}", children);
+        List<SchemaNodeViewModel> children = [.. objects.Select(o => new SchemaNodeViewModel(o.Name, "", () => LoadDetailsAsync(o, getDetails)) { SchemaObject = o, Icon = objectIcon })];
+        return new SchemaNodeViewModel(text, $"{children.Count}", children) { Icon = SchemaIcons.Folder };
     }
 
     private static async Task<IReadOnlyList<SchemaNodeViewModel>> LoadDetailsAsync(SchemaObject schemaObject, Func<SchemaObject, Task<ObjectDetails>> getDetails)
@@ -41,15 +41,18 @@ public static class SchemaTreeBuilder
 
     private static List<SchemaNodeViewModel> BuildDetails(ObjectDetails details)
     {
-        List<SchemaNodeViewModel> columns = [.. details.Columns.Select(c => new SchemaNodeViewModel(c.Name, DescribeColumn(c, details), []))];
-        List<SchemaNodeViewModel> nodes = [new SchemaNodeViewModel("Columns", $"{columns.Count}", columns)];
+        List<SchemaNodeViewModel> columns = [.. details.Columns.Select(c => new SchemaNodeViewModel(c.Name, DescribeColumn(c, details), []) { Icon = c.PrimaryKeyOrdinal > 0 ? SchemaIcons.PrimaryKey : "" })];
+        List<SchemaNodeViewModel> nodes = [new SchemaNodeViewModel("Columns", $"{columns.Count}", columns) { Icon = SchemaIcons.Folder }];
 
         if (details.Indexes.Count > 0)
         {
             nodes.Add(new SchemaNodeViewModel(
                 "Indexes",
                 $"{details.Indexes.Count}",
-                details.Indexes.Select(i => new SchemaNodeViewModel(i.Name, $"{(i.IsUnique ? "unique · " : "")}{string.Join(", ", i.Columns)}", []))));
+                details.Indexes.Select(i => new SchemaNodeViewModel(i.Name, $"{(i.IsUnique ? "unique · " : "")}{string.Join(", ", i.Columns)}", []) { Icon = SchemaIcons.Index }))
+            {
+                Icon = SchemaIcons.Folder,
+            });
         }
 
         if (details.Triggers.Count > 0)
@@ -57,7 +60,10 @@ public static class SchemaTreeBuilder
             nodes.Add(new SchemaNodeViewModel(
                 "Triggers",
                 $"{details.Triggers.Count}",
-                details.Triggers.Select(t => new SchemaNodeViewModel(t, "", []))));
+                details.Triggers.Select(t => new SchemaNodeViewModel(t, "", []) { Icon = SchemaIcons.Trigger }))
+            {
+                Icon = SchemaIcons.Folder,
+            });
         }
 
         return nodes;

@@ -8,6 +8,27 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!--  The accent of the app, in place of the Windows accent. A calm blue that reads well in both themes.  -->
+            <Color x:Key="SystemAccentColor">#3B82C4</Color>
+            <Color x:Key="SystemAccentColorLight1">#5A97D0</Color>
+            <Color x:Key="SystemAccentColorLight2">#7FAEDC</Color>
+            <Color x:Key="SystemAccentColorLight3">#A8C8E8</Color>
+            <Color x:Key="SystemAccentColorDark1">#2F6CA6</Color>
+            <Color x:Key="SystemAccentColorDark2">#245688</Color>
+            <Color x:Key="SystemAccentColorDark3">#1A3F66</Color>
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default" />
+                <!--  The light theme of Windows is almost white. These grays make the panels and the editor softer.  -->
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#EEEEEE" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#EEEEEE" />
+                    <SolidColorBrush x:Key="TextControlBackground" Color="#F4F4F4" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#F1F1F1" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#F7F7F7" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

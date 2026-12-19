@@ -100,7 +100,11 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
     /// In manual-commit mode, the first run starts a transaction, and the changes stay until <see cref="CommitCommand"/>
     /// or <see cref="RollbackCommand"/>. Else each run commits at once.
     /// </summary>
-    public bool IsManualCommit { get; private set; }
+    public bool IsManualCommit
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    }
 
     public bool IsTransactionOpen
     {

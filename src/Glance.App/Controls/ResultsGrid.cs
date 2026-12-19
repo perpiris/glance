@@ -47,21 +47,30 @@ public sealed partial class ResultsGrid : UserControl
     private readonly Brush _transparentBrush = new SolidColorBrush(Colors.Transparent);
     private readonly Brush _currentBrush;
     private readonly Brush _selectedBrush;
-    private readonly Brush _frozenBrush;
-    private readonly Brush _secondaryTextBrush;
+
+    // The theme brushes. The grid makes its elements in code, so it sets them again when the theme changes.
+    private Brush _frozenBrush = null!;
+    private Brush _headerBrush = null!;
+    private Brush _lineBrush = null!;
+    private Brush _alternateRowBrush = null!;
+    private Brush _hoverRowBrush = null!;
+    private Brush _secondaryTextBrush = null!;
+    private Brush _nullBrush = null!;
+    private Brush _nullTextBrush = null!;
+    private StackPanel? _hoveredRow;
     private double[] _widths = [];
     private bool _isLoadQueued;
 
     public ResultsGrid()
     {
-        ResourceDictionary resources = Application.Current.Resources;
-        _currentBrush = (Brush)resources["AccentFillColorDefaultBrush"];
-        _selectedBrush = new SolidColorBrush(((SolidColorBrush)_currentBrush).Color) { Opacity = 0.25 };
-        _frozenBrush = (Brush)resources["SolidBackgroundFillColorBaseBrush"];
-        _secondaryTextBrush = (Brush)resources["TextFillColorSecondaryBrush"];
+        // The accent color is the same in both themes.
+        Windows.UI.Color accent = (Windows.UI.Color)Application.Current.Resources["SystemAccentColor"];
+        _currentBrush = new SolidColorBrush(accent);
+        _selectedBrush = new SolidColorBrush(accent) { Opacity = 0.25 };
+        SetThemeBrushes();
 
         // The corner above the row numbers. Like the row numbers, it does not scroll horizontally.
-        _corner = new Border { Width = RowNumberWidth, Height = RowHeight, Background = _frozenBrush, RenderTransform = new TranslateTransform() };
+        _corner = new Border { Width = RowNumberWidth, Height = RowHeight, BorderThickness = new Thickness(0, 0, 1, 1), RenderTransform = new TranslateTransform() };
         Canvas.SetZIndex(_corner, 1);
 
         _rows.ItemTemplate = new RowFactory(this);
@@ -102,6 +111,9 @@ public sealed partial class ResultsGrid : UserControl
         // The grid takes the keyboard focus on a click, so the arrow keys and Ctrl+C come to it.
         IsTabStop = true;
         KeyDown += OnKeyDown;
+        // Loaded too: in the constructor, the grid is not in the window yet and can have the wrong theme.
+        ActualThemeChanged += (_, _) => ApplyTheme();
+        Loaded += (_, _) => ApplyTheme();
     }
 
     /// <summary>
@@ -147,6 +159,11 @@ public sealed partial class ResultsGrid : UserControl
         };
     }
 
+    private static bool IsNumber(object? value)
+    {
+        return value is byte or short or int or long or float or double or decimal;
+    }
+
     private static bool IsKeyDown(VirtualKey key)
     {
         return InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
@@ -173,6 +190,36 @@ public sealed partial class ResultsGrid : UserControl
         }
 
         return false;
+    }
+
+    private void SetThemeBrushes()
+    {
+        bool isDark = ActualTheme == ElementTheme.Dark;
+        // The colors of the SSMS results grid: gray header and row numbers, visible lines, and yellow NULL cells.
+        _frozenBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(255, 0x2D, 0x2D, 0x30) : ColorHelper.FromArgb(255, 0xE4, 0xE4, 0xE4));
+        _headerBrush = _frozenBrush;
+        _lineBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(255, 0x4A, 0x4A, 0x4D) : ColorHelper.FromArgb(255, 0xCC, 0xCC, 0xCC));
+        _alternateRowBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(0x0A, 0xFF, 0xFF, 0xFF) : ColorHelper.FromArgb(0x06, 0, 0, 0));
+        _hoverRowBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : ColorHelper.FromArgb(0x10, 0, 0, 0));
+        _secondaryTextBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(255, 0x9E, 0x9E, 0x9E) : ColorHelper.FromArgb(255, 0x6E, 0x6E, 0x6E));
+        _nullBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(255, 0x4B, 0x47, 0x1E) : ColorHelper.FromArgb(255, 0xF3, 0xED, 0xC4));
+        _nullTextBrush = new SolidColorBrush(isDark ? ColorHelper.FromArgb(255, 0xE8, 0xE2, 0xA8) : ColorHelper.FromArgb(255, 0x4A, 0x45, 0x00));
+    }
+
+    private void ApplyTheme()
+    {
+        SetThemeBrushes();
+        UpdateHeaderVisuals();
+        UpdateSelectionVisuals();
+    }
+
+    private void UpdateHeaderVisuals()
+    {
+        foreach (Border cell in _header.Children.OfType<Border>())
+        {
+            cell.Background = _headerBrush;
+            cell.BorderBrush = _lineBrush;
+        }
     }
 
     private void ShowResult(ResultSetViewModel? result)
@@ -202,11 +249,19 @@ public sealed partial class ResultsGrid : UserControl
             grip.DragStarted += (_, _) => startWidth = _widths[column];
             grip.Dragged += (_, distance) => SetColumnWidth(column, startWidth + distance);
 
-            Grid cell = new() { Width = _widths[i], Height = RowHeight };
-            cell.Children.Add(name);
-            cell.Children.Add(grip);
-            _header.Children.Add(cell);
+            Grid content = new();
+            content.Children.Add(name);
+            content.Children.Add(grip);
+            _header.Children.Add(new Border
+            {
+                Width = _widths[i],
+                Height = RowHeight,
+                BorderThickness = new Thickness(0, 0, 1, 1),
+                Child = content,
+            });
         }
+
+        UpdateHeaderVisuals();
     }
 
     private void SetColumnWidth(int column, double width)
@@ -391,6 +446,16 @@ public sealed partial class ResultsGrid : UserControl
         }
     }
 
+    private void SetHoveredRow(StackPanel? panel)
+    {
+        StackPanel? old = _hoveredRow;
+        _hoveredRow = panel;
+        foreach (StackPanel changed in new[] { old, panel }.OfType<StackPanel>().Where(_realizedRows.Contains))
+        {
+            UpdateRowVisuals(changed);
+        }
+    }
+
     private void UpdateSelectionVisuals()
     {
         foreach (StackPanel panel in _realizedRows)
@@ -402,13 +467,33 @@ public sealed partial class ResultsGrid : UserControl
     private void UpdateRowVisuals(StackPanel panel)
     {
         int row = (int)panel.Tag;
+        panel.Background = panel == _hoveredRow ? _hoverRowBrush : row % 2 == 1 ? _alternateRowBrush : _transparentBrush;
+
+        Border rowNumber = (Border)panel.Children[0];
+        rowNumber.Background = _frozenBrush;
+        rowNumber.BorderBrush = _lineBrush;
+        ((TextBlock)rowNumber.Child).Foreground = _secondaryTextBrush;
+
         CellRange? range = _selection.Range;
         CellPosition? current = _selection.Current;
         for (int column = 0; column + 1 < panel.Children.Count; column++)
         {
+            // The outer border draws the grid lines. The inner border marks the current cell.
             Border cell = (Border)panel.Children[column + 1];
-            cell.Background = range is { } r && r.Contains(row, column) ? _selectedBrush : _transparentBrush;
-            cell.BorderBrush = current == new CellPosition(row, column) ? _currentBrush : _transparentBrush;
+            TextBlock text = (TextBlock)((Border)cell.Child).Child;
+            bool isNull = text.Tag is true;
+            cell.Background = range is { } r && r.Contains(row, column) ? _selectedBrush : isNull ? _nullBrush : _transparentBrush;
+            cell.BorderBrush = _lineBrush;
+            Border marker = (Border)cell.Child;
+            marker.BorderBrush = current == new CellPosition(row, column) ? _currentBrush : _transparentBrush;
+            if (isNull)
+            {
+                text.Foreground = _nullTextBrush;
+            }
+            else
+            {
+                text.ClearValue(TextBlock.ForegroundProperty);
+            }
         }
     }
 
@@ -433,15 +518,22 @@ public sealed partial class ResultsGrid : UserControl
 
             for (int column = panel.Children.Count - 1; column < row.Values.Count; column++)
             {
-                panel.Children.Add(new Border { Tag = column, BorderThickness = new Thickness(1), Child = CreateText() });
+                panel.Children.Add(new Border
+                {
+                    Tag = column,
+                    BorderThickness = new Thickness(0, 0, 1, 1),
+                    Child = new Border { BorderThickness = new Thickness(1), Child = CreateText() },
+                });
             }
 
             for (int i = 0; i < row.Values.Count; i++)
             {
-                TextBlock text = (TextBlock)((Border)panel.Children[i + 1]).Child;
+                TextBlock text = (TextBlock)((Border)((Border)panel.Children[i + 1]).Child).Child;
                 object? value = row.Values[i];
                 text.Text = Format(value);
-                text.Opacity = value is null ? 0.5 : 1;
+                // A NULL cell has a yellow background, as in SSMS, so it differs from the text "NULL". UpdateRowVisuals sets the colors.
+                text.Tag = value is null;
+                text.TextAlignment = IsNumber(value) ? TextAlignment.Right : TextAlignment.Left;
             }
 
             return panel;
@@ -456,21 +548,29 @@ public sealed partial class ResultsGrid : UserControl
         {
             TextBlock number = CreateText();
             number.HorizontalAlignment = HorizontalAlignment.Right;
-            number.Foreground = grid._secondaryTextBrush;
 
             // Tag -1 marks the row number. It covers the cells under it while the grid scrolls horizontally.
             Border rowNumber = new()
             {
                 Tag = -1,
                 Width = RowNumberWidth,
-                Background = grid._frozenBrush,
+                BorderThickness = new Thickness(0, 0, 1, 1),
                 RenderTransform = new TranslateTransform(),
                 Child = number,
             };
             Canvas.SetZIndex(rowNumber, 1);
 
-            StackPanel panel = new() { Orientation = Orientation.Horizontal, Height = RowHeight };
+            // Left, so the row and its background end at the last column and do not fill the rest of the width.
+            StackPanel panel = new() { Orientation = Orientation.Horizontal, Height = RowHeight, HorizontalAlignment = HorizontalAlignment.Left };
             panel.Children.Add(rowNumber);
+            panel.PointerEntered += (_, _) => grid.SetHoveredRow(panel);
+            panel.PointerExited += (_, _) =>
+            {
+                if (grid._hoveredRow == panel)
+                {
+                    grid.SetHoveredRow(null);
+                }
+            };
             return panel;
         }
     }

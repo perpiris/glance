@@ -4,10 +4,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Glance.App.Controls">
-    <Grid Padding="0,12,0,0" RowSpacing="12">
+    <Grid x:Name="Root" Padding="12,8,12,0" RowSpacing="4">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="200" />
+            <RowDefinition x:Name="EditorRow" Height="200" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -15,34 +16,87 @@
         <!--  The color of the database, directly below the tab header, in the top padding of the grid.  -->
         <Border
             Height="4"
-            Margin="0,-12,0,0"
+            Margin="-12,-8,-12,0"
             VerticalAlignment="Top"
             Background="{x:Bind controls:ConnectionColors.ToBrush(Tab.Database.Color), Mode=OneWay}"
             Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Tab.Database.Color), Mode=OneWay}" />
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button
-                Command="{x:Bind Tab.RunCommand}"
-                Content="Run"
-                ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)" />
-            <Button Command="{x:Bind Tab.RunCommand.CancelCommand}" Content="Cancel" />
-            <Button Command="{x:Bind Tab.ExportDataCommand}" Content="Export data…" />
+        <CommandBar HorizontalAlignment="Left" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed">
+            <AppBarButton Command="{x:Bind Tab.RunCommand}" Label="Run" ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xE768;" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton Command="{x:Bind Tab.RunCommand.CancelCommand}" Label="Cancel">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xE711;" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton Command="{x:Bind Tab.ExportDataCommand}" Label="Export data">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xEDE1;" />
+                </AppBarButton.Icon>
+            </AppBarButton>
             <AppBarSeparator />
-            <ToggleButton x:Name="ManualCommitButton" Content="Manual commit" ToolTipService.ToolTip="Keep the changes of the runs in a transaction until Commit or Roll back" />
-            <Button Command="{x:Bind Tab.CommitCommand}" Content="Commit" />
-            <Button Command="{x:Bind Tab.RollbackCommand}" Content="Roll back" />
-        </StackPanel>
+            <AppBarToggleButton x:Name="ManualCommitButton" Label="Manual commit" ToolTipService.ToolTip="Keep the changes of the runs in a transaction until Commit or Roll back">
+                <AppBarToggleButton.Icon>
+                    <FontIcon Glyph="&#xE72E;" />
+                </AppBarToggleButton.Icon>
+            </AppBarToggleButton>
+            <!--  Only in manual-commit mode. In the other mode, each run commits by itself.  -->
+            <AppBarButton Command="{x:Bind Tab.CommitCommand}" Label="Commit" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xE73E;" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton Command="{x:Bind Tab.RollbackCommand}" Label="Roll back" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xE7A7;" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+        </CommandBar>
 
-        <controls:SqlEditor
-            x:Name="Editor"
-            Grid.Row="1"
-            FontFamily="Cascadia Mono, Consolas"
-            IsSpellCheckEnabled="False"
-            PlaceholderText="SELECT * FROM …"
-            TextWrapping="NoWrap" />
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-        <controls:ResultsView Grid.Row="2" Run="{x:Bind Tab.Run, Mode=OneWay}" />
+            <!--  The line numbers. They follow the vertical scroll position of the editor. The top padding is the border and the padding of the editor.  -->
+            <ScrollViewer
+                x:Name="LineNumberScroll"
+                HorizontalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Hidden"
+                VerticalScrollMode="Disabled">
+                <TextBlock
+                    x:Name="LineNumbers"
+                    MinWidth="32"
+                    Padding="0,7,8,7"
+                    FontFamily="Cascadia Mono, Consolas"
+                    FontSize="14"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    LineHeight="{x:Bind controls:SqlEditor.LineHeight}"
+                    LineStackingStrategy="BlockLineHeight"
+                    Text="1"
+                    TextAlignment="Right" />
+            </ScrollViewer>
 
-        <TextBlock Grid.Row="3" Text="{x:Bind Tab.Status, Mode=OneWay}" />
+            <controls:SqlEditor
+                x:Name="Editor"
+                Grid.Column="1"
+                Padding="8,6,8,6"
+                FontFamily="Cascadia Mono, Consolas"
+                FontSize="14"
+                IsSpellCheckEnabled="False"
+                PlaceholderText="SELECT * FROM …"
+                TextWrapping="NoWrap" />
+        </Grid>
+
+        <!--  Drag it to change the height of the editor.  -->
+        <controls:ResizeGrip x:Name="EditorGrip" Grid.Row="2" ResizesRows="True" />
+
+        <controls:ResultsView Grid.Row="3" Run="{x:Bind Tab.Run, Mode=OneWay}" />
+
+        <TextBlock Grid.Row="4" Text="{x:Bind Tab.Status, Mode=OneWay}" />
     </Grid>
 </UserControl>

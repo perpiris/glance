@@ -50,6 +50,11 @@ public sealed class SchemaNodeViewModel : ObservableObject
     public ObservableCollection<SchemaNodeViewModel> Children { get; }
 
     /// <summary>
+    /// The glyph of the icon before the text (see <see cref="SchemaIcons"/>), or empty for no icon.
+    /// </summary>
+    public string Icon { get; init; } = "";
+
+    /// <summary>
     /// The table or view of this node, or <see langword="null"/> for a folder, a column or an index.
     /// </summary>
     public SchemaObject? SchemaObject { get; init; }

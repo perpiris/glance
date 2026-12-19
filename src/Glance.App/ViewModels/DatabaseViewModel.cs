@@ -23,7 +23,7 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
         _provider = provider;
         Profile = profile;
         Connection = connection;
-        Node = new SchemaNodeViewModel(profile.Name, "", []) { Database = this, ToolTip = profile.DataSource, IsExpanded = true };
+        Node = new SchemaNodeViewModel(profile.Name, "", []) { Database = this, ToolTip = profile.DataSource, Icon = SchemaIcons.Database, IsExpanded = true };
     }
 
     public ConnectionProfile Profile { get; }
