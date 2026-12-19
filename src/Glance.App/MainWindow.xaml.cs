@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
         // creates the connection code, and then reports the handlers as unused (IDE0051).
         Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
+        Editor.SqlChanged += (_, _) => ViewModel.Sql = Editor.Text;
         Editor.SelectionChanged += OnEditorSelectionChanged;
         SchemaTree.Expanding += OnSchemaTreeExpanding;
         SchemaTree.DoubleTapped += OnSchemaTreeDoubleTapped;
@@ -118,6 +119,6 @@ public sealed partial class MainWindow : Window
 
     private void OnEditorSelectionChanged(object sender, RoutedEventArgs e)
     {
-        ViewModel.SelectedSql = Editor.SelectedText;
+        ViewModel.SelectedSql = Editor.SelectedSql;
     }
 }

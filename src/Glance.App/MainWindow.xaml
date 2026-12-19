@@ -50,19 +50,18 @@
                 </TreeView.ItemTemplate>
             </TreeView>
 
-            <Grid Grid.Column="1" RowSpacing="12">
+            <Grid Grid.Column="1" RowSpacing="12" Visibility="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="200" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <TextBox
+                <controls:SqlEditor
                     x:Name="Editor"
-                    AcceptsReturn="True"
                     FontFamily="Cascadia Mono, Consolas"
                     IsSpellCheckEnabled="False"
                     PlaceholderText="SELECT * FROM …"
-                    Text="{x:Bind ViewModel.Sql, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    TextWrapping="NoWrap" />
 
                 <controls:ResultsView Grid.Row="1" Run="{x:Bind ViewModel.Run, Mode=OneWay}" />
             </Grid>

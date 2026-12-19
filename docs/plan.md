@@ -157,11 +157,12 @@ Rules:
 - [x] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
 
 ### Milestone 3: Editor and safety
-- [ ] Syntax-highlighting editor (pick a native control; avoid WebView2 + Monaco if possible)
+- [x] Syntax-highlighting editor (see [ADR 0002](adr/0002-sql-editor.md))
 - [ ] Multiple query tabs, query history
-- [ ] Warn before `UPDATE` / `DELETE` without `WHERE`
 - [ ] Optional manual-commit mode (Commit / Rollback)
 - [ ] Color-coded connections (e.g. red for production)
+
+Dropped: a warning before `UPDATE` / `DELETE` without `WHERE`. A dialog for each such run gets clicked away. Manual-commit mode and color-coded connections protect better.
 
 ### Milestone 4: UI design
 All main parts of the window exist after milestone 3, so the design pass comes here. The Agent Activity view in milestone 5 follows this design.

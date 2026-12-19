@@ -95,6 +95,11 @@ public sealed class MainViewModel : ObservableObject
     public string SelectedSql { get; set; } = "";
 
     /// <summary>
+    /// <see langword="true"/> while a database is open. The editor and the results show only then.
+    /// </summary>
+    public bool IsDatabaseOpen => _connection is not null;
+
+    /// <summary>
     /// The results of the last run, or <see langword="null"/>.
     /// </summary>
     public QueryRunViewModel? Run
@@ -182,6 +187,7 @@ public sealed class MainViewModel : ObservableObject
         _databaseName = profile.Name;
         RunCommand.NotifyCanExecuteChanged();
         ExportSchemaCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsDatabaseOpen));
         Status = $"{_databaseName}: {objectCount} tables and views";
         await AddRecentAsync(profile);
     }
@@ -435,6 +441,7 @@ public sealed class MainViewModel : ObservableObject
             _connection = null;
             RunCommand.NotifyCanExecuteChanged();
             ExportSchemaCommand.NotifyCanExecuteChanged();
+            OnPropertyChanged(nameof(IsDatabaseOpen));
         }
 
         SchemaNodes.Clear();
