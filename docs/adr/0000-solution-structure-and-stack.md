@@ -19,7 +19,9 @@ Glance.slnx
 │  ├─ Glance.Core.Tests
 │  └─ Glance.Providers.Tests        shared test kit every provider must pass
 ├─ samples/                         sample SQLite database
-└─ docs/                            plan, brief, ADRs
+├─ docs/                            plan, brief, ADRs
+├─ .github/workflows/build.yml      CI: restore, build, test
+└─ global.json                      pins the .NET 10 SDK
 ```
 
 Rules:
@@ -32,7 +34,7 @@ Rules:
 
 | Area | Choice |
 |---|---|
-| Language / runtime | C# on .NET 10 (LTS), Native AOT where possible |
+| Language / runtime | C# on .NET 10 (LTS), Native AOT where possible. `global.json` pins SDK `10.0.405` (`rollForward: latestFeature`) |
 | UI | WinUI 3 (Windows App SDK) |
 | MVVM | Hand-written base classes: `ObservableObject`, `RelayCommand`, `AsyncRelayCommand` |
 | JSON | `System.Text.Json` with source generation |
@@ -74,6 +76,28 @@ Not chosen now:
 - Development is in Rider. The WinUI build tools (XAML compiler, Windows API projections) come from NuGet, so `dotnet build` and Rider can build the app.
 - Visual Studio is optional. Use it as a fallback for WinUI build problems, for the XAML Live Visual Tree, and later for MSIX packaging.
 - **NOT VERIFIED:** a WinUI build with `dotnet build` on this machine. The first build of `Glance.App` checks this.
+
+## Branch rules and CI
+
+The repository is `perpiris/glance` on GitHub. The branch is `master`.
+
+CI ([`.github/workflows/build.yml`](../../.github/workflows/build.yml)) runs on `windows-latest` for each push and pull request to `master`. The job `build` restores, builds (Release) and tests `Glance.slnx`. The SDK comes from `global.json`, so CI and the local build use the same SDK and analyzers.
+
+The ruleset `master` (repository settings → Rules → Rulesets) applies to the default branch:
+
+- Changes go in only through a pull request. 0 approvals are necessary, because 1 person works on the project.
+- All review conversations must be resolved before the merge.
+- The status check `build` must pass, and the branch must be up to date with `master`.
+- Only squash merge is permitted. The history stays linear.
+- Force push and branch deletion are blocked.
+- Nobody can bypass the ruleset, the repository admin included.
+
+Repository merge settings:
+
+- Squash merge only. Merge commits and rebase merge are off.
+- The squash commit uses the PR title and the PR description.
+- Head branches are deleted after the merge.
+- Auto-merge and "Update branch" are on.
 
 ## Packages
 
