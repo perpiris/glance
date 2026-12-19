@@ -13,3 +13,4 @@ An ADR records 1 large decision: the context, the decision and its consequences.
 | No. | Title |
 |---|---|
 | [0000](0000-solution-structure-and-stack.md) | Solution structure and stack (living document) |
+| [0001](0001-custom-results-grid.md) | Custom results grid |

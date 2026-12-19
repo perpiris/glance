@@ -14,7 +14,7 @@ Glance.slnx
 │  ├─ Glance.Core                   shared logic, no UI references
 │  ├─ Glance.Mcp                    console app: MCP server for agents (stdio) → glance-mcp.exe
 │  ├─ Glance.Providers.Sqlite       Microsoft.Data.Sqlite
-│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient (milestone 5)
+│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient (milestone 6)
 ├─ tests/
 │  ├─ Glance.Core.Tests
 │  └─ Glance.Providers.Tests        shared test kit every provider must pass
@@ -102,6 +102,8 @@ Repository merge settings:
 ## Packages
 
 Use only the packages in the stack table. For everything else, use the .NET base library or write a small class.
+
+A package that a permitted package brings in may be used directly when there is a reason. The SQLite provider calls `sqlite3_complete` from `SQLitePCLRaw`, which comes with `Microsoft.Data.Sqlite`, to split SQL text at the real statement ends.
 
 Reason: many packages exist for small things that are easy to write. Each package is a dependency to update, trust and understand, and some use reflection that breaks Native AOT and trimming.
 

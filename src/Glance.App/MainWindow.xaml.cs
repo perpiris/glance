@@ -1,8 +1,13 @@
 using Glance.App.ViewModels;
 using Glance.Providers.Sqlite;
 
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
+
+using Windows.System;
+using Windows.UI.Core;
 
 namespace Glance.App;
 
@@ -12,6 +17,11 @@ public sealed partial class MainWindow : Window
     {
         ViewModel = new MainViewModel(new SqliteProvider(), PickDatabaseFileAsync);
         InitializeComponent();
+
+        // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
+        // creates the connection code, and then reports the handlers as unused (IDE0051).
+        Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
+        Editor.SelectionChanged += OnEditorSelectionChanged;
     }
 
     public MainViewModel ViewModel { get; }
@@ -29,5 +39,24 @@ public sealed partial class MainWindow : Window
 
         PickFileResult? result = await picker.PickSingleFileAsync();
         return result?.Path;
+    }
+
+    private void OnEditorPreviewKeyDown(object _, KeyRoutedEventArgs e)
+    {
+        bool isControlDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+        if (e.Key == VirtualKey.Enter && isControlDown)
+        {
+            // Without this, the TextBox also adds a new line.
+            e.Handled = true;
+            if (ViewModel.RunCommand.CanExecute(null))
+            {
+                ViewModel.RunCommand.Execute(null);
+            }
+        }
+    }
+
+    private void OnEditorSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        ViewModel.SelectedSql = Editor.SelectedText;
     }
 }

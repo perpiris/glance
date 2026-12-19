@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Data.Common;
+using System.Diagnostics;
 
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
@@ -11,6 +12,9 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly IDatabaseProvider _provider;
     private readonly Func<Task<string?>> _pickDatabaseFile;
+    private DbConnection? _connection;
+    private string _databaseName = "";
+    private TimeSpan _duration;
 
     /// <param name="provider">The provider that opens the database file.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
@@ -21,14 +25,43 @@ public sealed class MainViewModel : ObservableObject
         _provider = provider;
         _pickDatabaseFile = pickDatabaseFile;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
+        RunCommand = new AsyncRelayCommand(RunAsync, () => _connection is not null);
     }
 
     public AsyncRelayCommand OpenCommand { get; }
 
     /// <summary>
+    /// Runs <see cref="SelectedSql"/> if it is not empty, else <see cref="Sql"/>.
+    /// </summary>
+    public AsyncRelayCommand RunCommand { get; }
+
+    /// <summary>
     /// The tables and views of the open database.
     /// </summary>
     public ObservableCollection<SchemaObject> Objects { get; } = [];
+
+    /// <summary>
+    /// The text of the query editor.
+    /// </summary>
+    public string Sql
+    {
+        get;
+        set => SetProperty(ref field, value);
+    } = "";
+
+    /// <summary>
+    /// The selected text of the query editor.
+    /// </summary>
+    public string SelectedSql { get; set; } = "";
+
+    /// <summary>
+    /// The results of the last run, or <see langword="null"/>.
+    /// </summary>
+    public QueryRunViewModel? Run
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    }
 
     public string Status
     {
@@ -44,26 +77,147 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        await CloseAsync();
+
         ConnectionProfile profile = new(Path.GetFileName(path), _provider.Id, path);
+        // The user has full read and write access. Only agents get read-only connections.
+        DbConnection connection = _provider.CreateConnection(profile, isReadOnly: false);
         try
         {
-            // To list the tables, no writes are necessary.
-            await using DbConnection connection = _provider.CreateConnection(profile, isReadOnly: true);
             await connection.OpenAsync(cancellationToken);
-            DatabaseSchema schema = await _provider.GetSchemaAsync(connection, cancellationToken);
-
-            Objects.Clear();
-            foreach (SchemaObject schemaObject in schema.Objects)
-            {
-                Objects.Add(schemaObject);
-            }
-
-            Status = $"{profile.Name}: {schema.Objects.Count} tables and views";
+            await LoadSchemaAsync(connection, cancellationToken);
         }
         catch (DbException exception)
         {
-            Objects.Clear();
+            await connection.DisposeAsync();
             Status = $"Cannot open {profile.Name}: {exception.Message}";
+            return;
         }
+
+        _connection = connection;
+        _databaseName = profile.Name;
+        RunCommand.NotifyCanExecuteChanged();
+        Status = $"{_databaseName}: {Objects.Count} tables and views";
+    }
+
+    private async Task RunAsync(CancellationToken cancellationToken)
+    {
+        string sql = string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql;
+        IReadOnlyList<string> batches = _provider.SplitBatches(sql);
+        if (_connection is null || batches.Count == 0)
+        {
+            return;
+        }
+
+        // Close the reader of the last run before the next run uses the connection.
+        await CloseRunAsync();
+        Status = "Running…";
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        try
+        {
+            QueryRunViewModel run = await QueryRunViewModel.ExecuteAsync(_connection, batches, cancellationToken);
+            _duration = stopwatch.Elapsed;
+            if (run.ResultSets.Count > 0)
+            {
+                run.ResultSets[^1].RowsLoaded += OnRowsLoaded;
+            }
+
+            Run = run;
+            UpdateRunStatus();
+
+            // Any batch can be DDL, for example CREATE TABLE.
+            await LoadSchemaAsync(_connection, cancellationToken);
+        }
+        catch (DbException exception)
+        {
+            Status = $"Error: {exception.Message}";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Status = "Cancelled.";
+        }
+    }
+
+    private void OnRowsLoaded(object? sender, EventArgs e)
+    {
+        UpdateRunStatus();
+    }
+
+    private void UpdateRunStatus()
+    {
+        if (Run is null)
+        {
+            return;
+        }
+
+        List<string> parts = [];
+        if (Run.Error is not null)
+        {
+            parts.Add(Run.BatchCount > 1
+                ? $"Error in statement {Run.Error.BatchIndex + 1}: {Run.Error.Message}"
+                : $"Error: {Run.Error.Message}");
+        }
+
+        if (Run.ResultSets.Count == 1)
+        {
+            ResultSetViewModel result = Run.ResultSets[0];
+            parts.Add($"{result.Rows.Count:N0} rows{(result.IsComplete ? "" : " (scroll to load more)")}");
+        }
+        else if (Run.ResultSets.Count > 1)
+        {
+            parts.Add($"{Run.ResultSets.Count} results{(Run.ResultSets[^1].IsComplete ? "" : " (scroll the last result to load more)")}");
+        }
+
+        if (Run.Error is null && (Run.RecordsAffected > 0 || Run.ResultSets.Count == 0))
+        {
+            parts.Add($"{Run.RecordsAffected:N0} rows affected");
+        }
+
+        parts.Add($"{_duration.TotalMilliseconds:N0} ms");
+
+        string? loadError = Run.ResultSets.Count > 0 ? Run.ResultSets[^1].LoadError : null;
+        if (loadError is not null)
+        {
+            parts.Add($"Error: {loadError}");
+        }
+
+        Status = string.Join(" · ", parts);
+    }
+
+    private async Task LoadSchemaAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        DatabaseSchema schema = await _provider.GetSchemaAsync(connection, cancellationToken);
+        Objects.Clear();
+        foreach (SchemaObject schemaObject in schema.Objects)
+        {
+            Objects.Add(schemaObject);
+        }
+    }
+
+    private async Task CloseRunAsync()
+    {
+        if (Run is not null)
+        {
+            if (Run.ResultSets.Count > 0)
+            {
+                Run.ResultSets[^1].RowsLoaded -= OnRowsLoaded;
+            }
+
+            await Run.DisposeAsync();
+            Run = null;
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        await CloseRunAsync();
+        if (_connection is not null)
+        {
+            await _connection.DisposeAsync();
+            _connection = null;
+            RunCommand.NotifyCanExecuteChanged();
+        }
+
+        Objects.Clear();
     }
 }

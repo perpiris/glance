@@ -25,6 +25,7 @@
     <File Path="docs/adr/README.md" />
     <File Path="docs/adr/template.md" />
     <File Path="docs/adr/0000-solution-structure-and-stack.md" />
+    <File Path="docs/adr/0001-custom-results-grid.md" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Glance.App/Glance.App.csproj">

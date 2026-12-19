@@ -36,7 +36,7 @@ Glance.sln
 │  ├─ Glance.Core                   shared logic, no UI references
 │  ├─ Glance.Mcp                    console app: MCP server for agents (stdio) → glance-mcp.exe
 │  ├─ Glance.Providers.Sqlite       Microsoft.Data.Sqlite
-│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient (milestone 5)
+│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient (milestone 6)
 └─ tests/
    ├─ Glance.Core.Tests
    └─ Glance.Providers.Tests        shared test kit every provider must pass
@@ -98,7 +98,7 @@ Query execution (`DbCommand` / `DbDataReader`) is shared in Core. Providers only
 - **Read-only is enforced at the connection level**, never by checking that the SQL starts with `SELECT`.
 - Per-connection **"Expose to agents"** switch, **off by default**.
 - **Row cap** (default 500) and **query timeout** (default 30s).
-- **Column masking** (milestone 5+): hide sensitive columns (emails, IDs, phone numbers) from agents.
+- **Column masking** (milestone 6+): hide sensitive columns (emails, IDs, phone numbers) from agents.
 - Parameterized queries only; never build SQL by gluing strings together.
 
 ### Audit log
@@ -138,12 +138,13 @@ Rules:
 
 ### Milestone 1: Run queries (SQLite)
 - [x] Open a `.db` file and list its tables
-- [ ] Query editor (plain `TextBox` for now)
-- [ ] Run with Ctrl+Enter; run only the selection if there is one
-- [ ] Results grid (virtualized), paged loading
-- [ ] Status bar: row count, rows affected, duration, errors
-- [ ] Cancel a running query
-- [ ] Full read/write for the user (INSERT/UPDATE/DELETE/DDL)
+- [x] Query editor (plain `TextBox` for now)
+- [x] Run with Ctrl+Enter; run only the selection if there is one
+- [x] Results grid (virtualized), paged loading
+- [x] Status bar: row count, rows affected, duration, errors
+- [x] Cancel a running query
+- [x] Run several statements: 1 grid for each result set, as in SSMS (see [ADR 0001](adr/0001-custom-results-grid.md))
+- [x] Full read/write for the user (INSERT/UPDATE/DELETE/DDL)
 
 **Done when:** you can open the sample database, run any query or command, and scroll 100k+ rows smoothly.
 
@@ -164,6 +165,7 @@ Rules:
 - [ ] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
 - [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
 - [ ] Recent files / connections
+- [ ] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
 
 ### Milestone 4: Editor, safety, Agent Activity
 - [ ] Syntax-highlighting editor (pick a native control; avoid WebView2 + Monaco if possible)
@@ -173,7 +175,13 @@ Rules:
 - [ ] Color-coded connections (e.g. red for production)
 - [ ] **Agent Activity view:** timeline by session; filter by agent, connection, status; highlight blocked/failed; click to open the SQL in a tab
 
-### Milestone 5: SQL Server provider
+### Milestone 5: UI design
+All main parts of the window exist after milestone 4, so the design pass comes here.
+- [ ] Window layout, toolbar and status bar
+- [ ] Icons and spacing
+- [ ] Mica background, dark and light theme
+
+### Milestone 6: SQL Server provider
 - [ ] `Glance.Providers.SqlServer` with Microsoft.Data.SqlClient
 - [ ] Connection dialog: Windows auth, Entra ID, SQL login
 - [ ] Credentials stored in Windows Credential Manager
@@ -214,7 +222,7 @@ Rules:
 
 ## 6. Open Decisions
 
-- [ ] **Results grid:** build a custom virtualized grid on `ItemsRepeater`, or find an existing WinUI 3 grid?
+- [x] **Results grid:** custom virtualized grid on `ItemsRepeater`, see [ADR 0001](adr/0001-custom-results-grid.md)
 - [ ] **SQL editor control:** which native editor? (TextBox for milestone 1)
 - [x] **Packaging:** unpackaged and self-contained for development; decide MSIX again for the installer, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
 - [ ] **Public name:** keep "Glance" or pick a variant before release (see clash note at the top)
@@ -239,4 +247,4 @@ Rules:
 | 2 | MCP protocol, read-only connections, SQLite locking/WAL, parameterized queries |
 | 3 | Database metadata catalogs (`sqlite_master`, `PRAGMA`) |
 | 4 | Transactions (commit/rollback) |
-| 5 | SQL Server `sys.*` views, logins and permissions, batches, multiple result sets |
+| 6 | SQL Server `sys.*` views, logins and permissions, batches, multiple result sets |
