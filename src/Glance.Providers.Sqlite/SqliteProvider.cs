@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 
 using Glance.Core.Providers;
 using Glance.Core.Schema;
@@ -32,6 +33,23 @@ public sealed class SqliteProvider : IDatabaseProvider
 
         // In a quoted name, SQLite reads 2 double quotes as 1.
         return $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
+    public string FormatLiteral(object? value)
+    {
+        return value switch
+        {
+            null or DBNull => "NULL",
+            bool flag => flag ? "1" : "0",
+            double number => FormatReal(number),
+            float number => FormatReal(number),
+            long or int or short or byte or sbyte or ushort or uint or ulong or decimal =>
+                Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+            byte[] bytes => $"X'{Convert.ToHexString(bytes)}'",
+            DateTime dateTime => QuoteText(dateTime.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
+            IFormattable formattable => QuoteText(formattable.ToString(null, CultureInfo.InvariantCulture)),
+            _ => QuoteText(value.ToString() ?? ""),
+        };
     }
 
     public IReadOnlyList<string> SplitBatches(string sql)
@@ -96,6 +114,32 @@ public sealed class SqliteProvider : IDatabaseProvider
                 await ReadForeignKeysAsync(connection, schemaObject.Name, cancellationToken),
                 await ReadIndexesAsync(connection, schemaObject.Name, cancellationToken),
                 await ReadTriggersAsync(connection, schemaObject.Name, cancellationToken));
+    }
+
+    public async Task<string> GetDdlAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(schemaObject);
+
+        // SQLite keeps the original CREATE text of each object. The sql of an automatic index is NULL:
+        // its table's CREATE text makes it.
+        await using DbCommand command = CreateObjectCommand(
+            connection,
+            """
+            SELECT sql
+            FROM sqlite_master
+            WHERE tbl_name = $name AND sql IS NOT NULL
+            ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name COLLATE NOCASE
+            """,
+            schemaObject.Name);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<string> statements = [];
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            statements.Add($"{reader.GetString(0)};");
+        }
+
+        return string.Join(Environment.NewLine + Environment.NewLine, statements);
     }
 
     // The Read*Async methods give the name to the pragma functions as a parameter, so a name is never put into the SQL text.
@@ -198,6 +242,30 @@ public sealed class SqliteProvider : IDatabaseProvider
         parameter.Value = name;
         command.Parameters.Add(parameter);
         return command;
+    }
+
+    private static string FormatReal(double number)
+    {
+        // SQLite has no literal for infinity, but a number that is too large to store reads as infinity.
+        if (double.IsInfinity(number))
+        {
+            return number > 0 ? "9e999" : "-9e999";
+        }
+
+        // NaN cannot be stored: SQLite stores it as NULL.
+        if (double.IsNaN(number))
+        {
+            return "NULL";
+        }
+
+        // "R" gives the shortest text that reads back as the same value. A ".0" keeps a whole number REAL.
+        string text = number.ToString("R", CultureInfo.InvariantCulture);
+        return text.Contains('.', StringComparison.Ordinal) || text.Contains('E', StringComparison.Ordinal) ? text : $"{text}.0";
+    }
+
+    private static string QuoteText(string text)
+    {
+        return $"'{text.Replace("'", "''", StringComparison.Ordinal)}'";
     }
 
     private static void AddBatch(List<string> batches, string text)

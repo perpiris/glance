@@ -14,12 +14,18 @@
         </Grid.RowDefinitions>
 
         <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Command="{x:Bind ViewModel.OpenCommand}" Content="Open database…" />
+            <SplitButton Command="{x:Bind ViewModel.OpenCommand}" Content="Open database…">
+                <SplitButton.Flyout>
+                    <MenuFlyout x:Name="RecentMenu" />
+                </SplitButton.Flyout>
+            </SplitButton>
             <Button
                 Command="{x:Bind ViewModel.RunCommand}"
                 Content="Run"
                 ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)" />
             <Button Command="{x:Bind ViewModel.RunCommand.CancelCommand}" Content="Cancel" />
+            <Button Command="{x:Bind ViewModel.ExportSchemaCommand}" Content="Export schema…" />
+            <Button Command="{x:Bind ViewModel.ExportDataCommand}" Content="Export data…" />
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="12">

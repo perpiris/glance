@@ -41,26 +41,7 @@ public static class SchemaTreeBuilder
 
     private static List<SchemaNodeViewModel> BuildDetails(ObjectDetails details)
     {
-        // A column can be part of several foreign keys. SQLite compares names without case.
-        Dictionary<string, List<string>> references = new(StringComparer.OrdinalIgnoreCase);
-        foreach (ForeignKeyInfo foreignKey in details.ForeignKeys)
-        {
-            for (int i = 0; i < foreignKey.Columns.Count; i++)
-            {
-                string target = i < foreignKey.ReferencedColumns.Count
-                    ? $"{foreignKey.ReferencedTable}.{foreignKey.ReferencedColumns[i]}"
-                    : foreignKey.ReferencedTable;
-                if (!references.TryGetValue(foreignKey.Columns[i], out List<string>? targets))
-                {
-                    targets = [];
-                    references[foreignKey.Columns[i]] = targets;
-                }
-
-                targets.Add($"FK → {target}");
-            }
-        }
-
-        List<SchemaNodeViewModel> columns = [.. details.Columns.Select(c => new SchemaNodeViewModel(c.Name, DescribeColumn(c, references), []))];
+        List<SchemaNodeViewModel> columns = [.. details.Columns.Select(c => new SchemaNodeViewModel(c.Name, DescribeColumn(c, details), []))];
         List<SchemaNodeViewModel> nodes = [new SchemaNodeViewModel("Columns", $"{columns.Count}", columns)];
 
         if (details.Indexes.Count > 0)
@@ -82,7 +63,7 @@ public static class SchemaTreeBuilder
         return nodes;
     }
 
-    private static string DescribeColumn(ColumnInfo column, Dictionary<string, List<string>> references)
+    private static string DescribeColumn(ColumnInfo column, ObjectDetails details)
     {
         List<string> parts = [];
         if (column.DataType.Length > 0)
@@ -100,10 +81,7 @@ public static class SchemaTreeBuilder
             parts.Add("NOT NULL");
         }
 
-        if (references.TryGetValue(column.Name, out List<string>? targets))
-        {
-            parts.AddRange(targets);
-        }
+        parts.AddRange(details.GetReferences(column.Name).Select(r => $"FK → {r}"));
 
         return string.Join(" · ", parts);
     }

@@ -39,6 +39,12 @@ public interface IDatabaseProvider
     string QuoteIdentifier(string name);
 
     /// <summary>
+    /// Writes a value as a SQL literal, for example <c>NULL</c>, <c>2.5</c>, <c>'it''s'</c> or <c>X'0102'</c>.
+    /// Numbers use the invariant culture, so the result does not depend on the settings of the user.
+    /// </summary>
+    string FormatLiteral(object? value);
+
+    /// <summary>
     /// Reads the tables and views of an open connection.
     /// </summary>
     Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);
@@ -47,4 +53,9 @@ public interface IDatabaseProvider
     /// Reads the columns, foreign keys, indexes and triggers of 1 table or view.
     /// </summary>
     Task<ObjectDetails> GetObjectDetailsAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns the SQL that creates a table or view, then its indexes and triggers. Each statement ends with <c>;</c>.
+    /// </summary>
+    Task<string> GetDdlAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
 }
