@@ -1,5 +1,8 @@
 # Glance
 
+[![build](https://github.com/perpiris/glance/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/perpiris/glance/actions/workflows/build.yml)
+[![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download/dotnet/10.0)
+
 A fast, native database client for developers. Glance also gives coding agents safe, read-only access to data through an MCP server, and records every agent query in an audit log.
 
 Windows first (.NET 10 + WinUI 3). macOS later.
@@ -29,23 +32,3 @@ dotnet run --project src/Glance.App
 ```
 
 `samples/chinook.db` is a sample SQLite database (the [Chinook](https://github.com/lerocha/chinook-database) database) for development and tests.
-
-## Projects
-
-| Project | Purpose |
-|---|---|
-| `src/Glance.App` | WinUI 3 desktop app, `Glance.exe` |
-| `src/Glance.Core` | Shared logic with no UI types, including the MVVM base classes |
-| `src/Glance.Mcp` | MCP server for agents, `glance-mcp.exe` |
-| `src/Glance.Providers.Sqlite` | SQLite provider |
-| `tests/` | xUnit v3 tests on Microsoft.Testing.Platform |
-
-## Docs
-
-- [Brief](docs/brief.md): 1 page about the project
-- [Plan](docs/plan.md): vision, architecture and milestones
-- [ADRs](docs/adr/README.md): decisions. [ADR 0000](docs/adr/0000-solution-structure-and-stack.md) holds the structure, the stack and the rules.
-
-## Contributing
-
-Changes go to `master` only through a pull request with a squash merge, and the `build` check must pass.
