@@ -5,6 +5,7 @@
     <Platform Name="ARM64" />
   </Configurations>
   <Folder Name="/Solution Items/">
+    <File Path="CLAUDE.md" />
     <File Path="README.md" />
     <File Path=".editorconfig" />
     <File Path=".gitattributes" />
