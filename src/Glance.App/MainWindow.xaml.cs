@@ -17,6 +17,11 @@ public sealed partial class MainWindow : Window
     {
         ViewModel = new MainViewModel(new SqliteProvider(), PickDatabaseFileAsync);
         InitializeComponent();
+
+        // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
+        // creates the connection code, and then reports the handlers as unused (IDE0051).
+        Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
+        Editor.SelectionChanged += OnEditorSelectionChanged;
     }
 
     public MainViewModel ViewModel { get; }

@@ -51,8 +51,6 @@
                     FontFamily="Cascadia Mono, Consolas"
                     IsSpellCheckEnabled="False"
                     PlaceholderText="SELECT * FROM …"
-                    PreviewKeyDown="OnEditorPreviewKeyDown"
-                    SelectionChanged="OnEditorSelectionChanged"
                     Text="{x:Bind ViewModel.Sql, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                 <controls:ResultsView Grid.Row="1" Run="{x:Bind ViewModel.Run, Mode=OneWay}" />
