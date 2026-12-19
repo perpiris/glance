@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
+using Glance.Core.Export;
+using Glance.Core.Schema;
+
 namespace Glance.Core.Agents;
 
 /// <summary>
@@ -25,6 +28,40 @@ public static class AgentJson
 
             writer.WriteEndArray();
         });
+    }
+
+    /// <summary>
+    /// Writes <c>{"tables":[{"name":…,"kind":"Table"}, …]}</c>.
+    /// </summary>
+    public static string WriteTables(IReadOnlyList<SchemaObject> objects)
+    {
+        ArgumentNullException.ThrowIfNull(objects);
+        return Write(writer =>
+        {
+            writer.WriteStartArray("tables");
+            foreach (SchemaObject schemaObject in objects)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("name", schemaObject.Name);
+                writer.WriteString("kind", schemaObject.Kind.ToString());
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        });
+    }
+
+    /// <summary>
+    /// Writes 1 table or view in the format of an object of the JSON schema export: name, kind, columns, foreign keys,
+    /// indexes and triggers.
+    /// </summary>
+    public static string WriteTable(SchemaObject schemaObject, ObjectDetails details)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        ArgumentNullException.ThrowIfNull(details);
+        return JsonSerializer.Serialize(
+            new JsonSchemaObject(schemaObject.Name, schemaObject.Kind, details.Columns, details.ForeignKeys, details.Indexes, details.Triggers),
+            SchemaJsonContext.Default.JsonSchemaObject);
     }
 
     /// <summary>

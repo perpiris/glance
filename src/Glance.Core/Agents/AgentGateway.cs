@@ -1,8 +1,10 @@
 using System.Data.Common;
 using System.Diagnostics;
 
+using Glance.Core.Export;
 using Glance.Core.Providers;
 using Glance.Core.Query;
+using Glance.Core.Schema;
 using Glance.Core.Settings;
 
 namespace Glance.Core.Agents;
@@ -18,7 +20,16 @@ public sealed class AgentGateway(
     ConnectionStore connections, IReadOnlyList<IDatabaseProvider> providers, AuditLog audit, AgentLimits limits, TimeProvider time)
 {
     public const string ListConnectionsTool = "list_connections";
+    public const string ListTablesTool = "list_tables";
+    public const string DescribeTableTool = "describe_table";
+    public const string SampleRowsTool = "sample_rows";
+    public const string GetSchemaTool = "get_schema";
     public const string RunQueryTool = "run_query";
+
+    /// <summary>
+    /// The number of rows that <see cref="SampleRowsAsync"/> returns if the agent does not give a number.
+    /// </summary>
+    public const int DefaultSampleRows = 10;
 
     /// <summary>
     /// Returns the names of the exposed connections. The names do not contain paths or other connection details.
@@ -31,6 +42,108 @@ public sealed class AgentGateway(
             {
                 IReadOnlyList<string> names = [.. (await GetConnectionsAsync(cancellationToken)).Select(c => c.Name)];
                 return (names, names.Count, false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the tables and views of a connection.
+    /// </summary>
+    /// <exception cref="AgentException">The connection is not exposed, or the database cannot open.</exception>
+    public async Task<IReadOnlyList<SchemaObject>> ListTablesAsync(AgentCaller caller, string connectionName, CancellationToken cancellationToken)
+    {
+        return await AuditAsync(
+            new AuditStart(time.GetUtcNow(), caller, ListTablesTool, connectionName, null, null),
+            async () =>
+            {
+                IReadOnlyList<SchemaObject> objects = await WithConnectionAsync(
+                    connectionName,
+                    async (provider, connection, token) => (await provider.GetSchemaAsync(connection, token)).Objects,
+                    cancellationToken);
+                return (objects, objects.Count, false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the columns, foreign keys, indexes and triggers of a table or view.
+    /// </summary>
+    /// <exception cref="AgentException">The connection is not exposed, or the table does not exist.</exception>
+    public async Task<(SchemaObject Object, ObjectDetails Details)> DescribeTableAsync(
+        AgentCaller caller, string connectionName, string tableName, CancellationToken cancellationToken)
+    {
+        return await AuditAsync(
+            new AuditStart(time.GetUtcNow(), caller, DescribeTableTool, connectionName, null, null),
+            async () =>
+            {
+                (SchemaObject, ObjectDetails) result = await WithConnectionAsync(
+                    connectionName,
+                    async (provider, connection, token) =>
+                    {
+                        SchemaObject table = await FindTableAsync(provider, connection, tableName, token);
+                        return (table, await provider.GetObjectDetailsAsync(connection, table, token));
+                    },
+                    cancellationToken);
+                return (result, (int?)null, false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the first rows of a table or view.
+    /// </summary>
+    /// <param name="caller">The agent and the session.</param>
+    /// <param name="connectionName">A name from <see cref="ListConnectionsAsync"/>.</param>
+    /// <param name="tableName">A name from <see cref="ListTablesAsync"/>.</param>
+    /// <param name="count">The number of rows, from 1 to <see cref="AgentLimits.MaxRows"/>.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <exception cref="AgentException">The call is not valid, or the query failed or ran too long.</exception>
+    public async Task<AgentQueryResult> SampleRowsAsync(
+        AgentCaller caller, string connectionName, string tableName, int count, CancellationToken cancellationToken)
+    {
+        // The log keeps the SQL that runs. Only the quote of the name is needed for it, and no database access.
+        (string Name, ConnectionProfile Profile)? exposed = await TryFindConnectionAsync(connectionName, cancellationToken);
+        string? sql = exposed is { } found && FindProvider(found.Profile) is { } quoting
+            ? $"SELECT * FROM {quoting.QuoteIdentifier(tableName)}"
+            : null;
+        return await AuditAsync(
+            new AuditStart(time.GetUtcNow(), caller, SampleRowsTool, connectionName, sql, null),
+            async () =>
+            {
+                if (count < 1 || count > limits.MaxRows)
+                {
+                    throw new AgentException($"The count must be from 1 to {limits.MaxRows}.");
+                }
+
+                AgentQueryResult result = await WithConnectionAsync(
+                    connectionName,
+                    async (provider, connection, token) =>
+                    {
+                        // The name must be a real table or view, so the error is clear when it is not.
+                        await FindTableAsync(provider, connection, tableName, token);
+                        return await ReadAsync(connection, sql!, count, token);
+                    },
+                    cancellationToken);
+                return (result, result.Rows.Count, result.IsTruncated);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the whole schema as JSON, in the format of the JSON schema export of the app.
+    /// </summary>
+    /// <exception cref="AgentException">The connection is not exposed, or the database cannot open.</exception>
+    public async Task<string> GetSchemaAsync(AgentCaller caller, string connectionName, CancellationToken cancellationToken)
+    {
+        return await AuditAsync(
+            new AuditStart(time.GetUtcNow(), caller, GetSchemaTool, connectionName, null, null),
+            async () =>
+            {
+                IReadOnlyList<ExportedObject> objects = await WithConnectionAsync(
+                    connectionName,
+                    (provider, connection, token) => SchemaExport.ReadAsync(provider, connection, token),
+                    cancellationToken);
+                return (SchemaExport.ToJson(connectionName, objects), objects.Count, false);
             },
             cancellationToken);
     }
@@ -61,16 +174,16 @@ public sealed class AgentGateway(
                     throw new AgentException("The SQL text is empty.");
                 }
 
-                (string _, ConnectionProfile profile) = await FindConnectionAsync(connectionName, cancellationToken);
-                IDatabaseProvider provider = providers.FirstOrDefault(p => p.Id == profile.ProviderId)
-                    ?? throw new AgentException($"Glance has no provider for '{profile.ProviderId}'.");
-                IReadOnlyList<string> statements = provider.SplitBatches(sql);
-                if (statements.Count != 1)
-                {
-                    throw new AgentException($"Send 1 SQL statement in each call. This text has {statements.Count}.");
-                }
-
-                AgentQueryResult result = await RunWithLimitsAsync(provider, profile, statements[0], cancellationToken);
+                AgentQueryResult result = await WithConnectionAsync(
+                    connectionName,
+                    async (provider, connection, token) =>
+                    {
+                        IReadOnlyList<string> statements = provider.SplitBatches(sql);
+                        return statements.Count != 1
+                            ? throw new AgentException($"Send 1 SQL statement in each call. This text has {statements.Count}.")
+                            : await ReadAsync(connection, statements[0], limits.MaxRows, token);
+                    },
+                    cancellationToken);
                 return (result, result.Rows.Count, result.IsTruncated);
             },
             cancellationToken);
@@ -114,20 +227,35 @@ public sealed class AgentGateway(
         }
     }
 
-    private async Task<AgentQueryResult> RunWithLimitsAsync(
-        IDatabaseProvider provider, ConnectionProfile profile, string sql, CancellationToken cancellationToken)
+    /// <summary>
+    /// Opens a read-only connection to an exposed database and runs the work on it, with the timeout.
+    /// </summary>
+    private async Task<T> WithConnectionAsync<T>(
+        string connectionName, Func<IDatabaseProvider, DbConnection, CancellationToken, Task<T>> work, CancellationToken cancellationToken)
     {
+        (string _, ConnectionProfile profile) = await TryFindConnectionAsync(connectionName, cancellationToken)
+            ?? throw new AgentException($"No connection with the name '{connectionName}' is exposed to agents. Call {ListConnectionsTool} for the names.");
+        IDatabaseProvider provider = FindProvider(profile)
+            ?? throw new AgentException($"Glance has no provider for '{profile.ProviderId}'.");
+
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limits.Timeout);
         await using DbConnection connection = provider.CreateConnection(profile, isReadOnly: true);
+
         // Some drivers, for example Microsoft.Data.Sqlite, run a query on the calling thread and do not stop it on a
         // cancel. Task.Run keeps the MCP server free to read the next message, and Interrupt stops the statement, so the
-        // query has ended before the connection closes.
-        Task<AgentQueryResult> query = Task.Run(() => ReadAsync(connection, sql, timeout.Token), CancellationToken.None);
+        // work has ended before the connection closes.
+        Task<T> task = Task.Run(
+            async () =>
+            {
+                await connection.OpenAsync(timeout.Token);
+                return await work(provider, connection, timeout.Token);
+            },
+            CancellationToken.None);
         await using CancellationTokenRegistration interrupt = timeout.Token.Register(() => provider.Interrupt(connection));
         try
         {
-            return await query;
+            return await task;
         }
         catch (Exception exception) when (exception is OperationCanceledException or DbException && cancellationToken.IsCancellationRequested)
         {
@@ -135,7 +263,7 @@ public sealed class AgentGateway(
         }
         catch (Exception exception) when (exception is OperationCanceledException or DbException && timeout.IsCancellationRequested)
         {
-            throw new AgentException(AuditStatus.Timeout, $"The query ran longer than {limits.Timeout.TotalSeconds:0} seconds and was stopped.");
+            throw new AgentException(AuditStatus.Timeout, $"The call ran longer than {limits.Timeout.TotalSeconds:0} seconds and was stopped.");
         }
         catch (DbException exception) when (provider.IsReadOnlyError(exception))
         {
@@ -147,14 +275,16 @@ public sealed class AgentGateway(
         }
     }
 
-    private async Task<AgentQueryResult> ReadAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads at most <paramref name="maxRows"/> rows of 1 statement.
+    /// </summary>
+    private static async Task<AgentQueryResult> ReadAsync(DbConnection connection, string sql, int maxRows, CancellationToken cancellationToken)
     {
-        await connection.OpenAsync(cancellationToken);
         await using QueryResultReader reader = await QueryResultReader.ExecuteAsync(connection, sql, cancellationToken);
 
         // 1 row more than the limit tells if the result has more rows.
-        List<object?[]> rows = [.. await reader.ReadPageAsync(limits.MaxRows + 1, cancellationToken)];
-        bool isTruncated = rows.Count > limits.MaxRows;
+        List<object?[]> rows = [.. await reader.ReadPageAsync(maxRows + 1, cancellationToken)];
+        bool isTruncated = rows.Count > maxRows;
         if (isTruncated)
         {
             rows.RemoveAt(rows.Count - 1);
@@ -163,7 +293,24 @@ public sealed class AgentGateway(
         return new AgentQueryResult(reader.Columns, rows, isTruncated);
     }
 
-    private async Task<(string Name, ConnectionProfile Profile)> FindConnectionAsync(string name, CancellationToken cancellationToken)
+    /// <summary>
+    /// Finds a table or view by its exact name, or else by its name without case.
+    /// </summary>
+    private static async Task<SchemaObject> FindTableAsync(
+        IDatabaseProvider provider, DbConnection connection, string tableName, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<SchemaObject> objects = (await provider.GetSchemaAsync(connection, cancellationToken)).Objects;
+        return objects.FirstOrDefault(o => o.Name == tableName)
+            ?? objects.FirstOrDefault(o => string.Equals(o.Name, tableName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new AgentException($"The database has no table or view with the name '{tableName}'. Call {ListTablesTool} for the names.");
+    }
+
+    private IDatabaseProvider? FindProvider(ConnectionProfile profile)
+    {
+        return providers.FirstOrDefault(p => p.Id == profile.ProviderId);
+    }
+
+    private async Task<(string Name, ConnectionProfile Profile)?> TryFindConnectionAsync(string name, CancellationToken cancellationToken)
     {
         foreach ((string Name, ConnectionProfile Profile) connection in await GetConnectionsAsync(cancellationToken))
         {
@@ -173,7 +320,7 @@ public sealed class AgentGateway(
             }
         }
 
-        throw new AgentException($"No connection with the name '{name}' is exposed to agents. Call {ListConnectionsTool} for the names.");
+        return null;
     }
 
     /// <summary>

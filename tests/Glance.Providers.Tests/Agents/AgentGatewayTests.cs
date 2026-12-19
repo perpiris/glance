@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Text.Json;
 
 using Glance.Core.Agents;
 using Glance.Core.Providers;
+using Glance.Core.Schema;
 using Glance.Core.Settings;
 using Glance.Providers.Sqlite;
 
@@ -171,6 +173,91 @@ public sealed class AgentGatewayTests : IAppPaths, IDisposable
         Assert.Equal(AuditStatus.Timeout, exception.Status);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"The call took {stopwatch.Elapsed}.");
         Assert.Equal(AuditStatus.Timeout, Assert.Single(await _audit.GetRecentAsync(10, Token)).Outcome?.Status);
+    }
+
+    [Fact]
+    public async Task ListTablesReturnsTheTablesAndViews()
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        IReadOnlyList<SchemaObject> objects = await CreateGateway().ListTablesAsync(Caller, "chinook.db", Token);
+
+        Assert.Contains(new SchemaObject("artists", SchemaObjectKind.Table), objects);
+        Assert.Equal(11, objects.Count);
+        AuditEntry entry = Assert.Single(await _audit.GetRecentAsync(10, Token));
+        Assert.Equal((AgentGateway.ListTablesTool, AuditStatus.Success, 11), (entry.Start.Tool, entry.Outcome?.Status, entry.Outcome?.RowsReturned));
+    }
+
+    [Fact]
+    public async Task DescribeTableReturnsTheColumnsAndKeysAndFindsTheNameWithoutCase()
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        (SchemaObject table, ObjectDetails details) = await CreateGateway().DescribeTableAsync(Caller, "chinook.db", "ALBUMS", Token);
+
+        Assert.Equal("albums", table.Name);
+        Assert.Equal(["AlbumId", "Title", "ArtistId"], details.Columns.Select(c => c.Name));
+        Assert.Equal(["artists.ArtistId"], details.GetReferences("ArtistId"));
+    }
+
+    [Fact]
+    public async Task DescribeTableOfAMissingTableIsAnError()
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        AgentException exception = await Assert.ThrowsAsync<AgentException>(
+            () => CreateGateway().DescribeTableAsync(Caller, "chinook.db", "nothing", Token));
+
+        Assert.Contains(AgentGateway.ListTablesTool, exception.Message, StringComparison.Ordinal);
+        Assert.Equal(AuditStatus.Error, Assert.Single(await _audit.GetRecentAsync(10, Token)).Outcome?.Status);
+    }
+
+    [Fact]
+    public async Task SampleRowsReturnsTheFirstRowsAndLogsTheSql()
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        AgentQueryResult result = await CreateGateway().SampleRowsAsync(Caller, "chinook.db", "genres", 3, Token);
+
+        Assert.Equal(3, result.Rows.Count);
+        Assert.True(result.IsTruncated);
+        AuditEntry entry = Assert.Single(await _audit.GetRecentAsync(10, Token));
+        Assert.Equal("SELECT * FROM \"genres\"", entry.Start.SqlText);
+        Assert.Equal(3, entry.Outcome?.RowsReturned);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(501)]
+    public async Task SampleRowsRefusesACountOutsideTheLimit(int count)
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        await Assert.ThrowsAsync<AgentException>(() => CreateGateway().SampleRowsAsync(Caller, "chinook.db", "genres", count, Token));
+    }
+
+    [Fact]
+    public async Task SampleRowsQuotesTheNameSoItCannotAddSql()
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        AgentException exception = await Assert.ThrowsAsync<AgentException>(
+            () => CreateGateway().SampleRowsAsync(Caller, "chinook.db", "genres; DELETE FROM genres", 3, Token));
+
+        Assert.Equal(AuditStatus.Error, exception.Status);
+        Assert.Equal("SELECT * FROM \"genres; DELETE FROM genres\"", Assert.Single(await _audit.GetRecentAsync(10, Token)).Start.SqlText);
+    }
+
+    [Fact]
+    public async Task GetSchemaReturnsAllObjectsAsJson()
+    {
+        await _store.SetExposedAsync(_chinook, isExposed: true, Token);
+
+        string json = await CreateGateway().GetSchemaAsync(Caller, "chinook.db", Token);
+
+        using JsonDocument document = JsonDocument.Parse(json);
+        Assert.Equal(11, document.RootElement.GetProperty("objects").GetArrayLength());
+        Assert.Equal(11, Assert.Single(await _audit.GetRecentAsync(10, Token)).Outcome?.RowsReturned);
     }
 
     private AgentGateway CreateGateway(AgentLimits? limits = null)

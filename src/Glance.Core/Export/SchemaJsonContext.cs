@@ -22,4 +22,5 @@ internal sealed record JsonSchemaObject(
 /// </summary>
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(JsonSchema))]
+[JsonSerializable(typeof(JsonSchemaObject))]
 internal sealed partial class SchemaJsonContext : JsonSerializerContext;

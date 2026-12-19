@@ -19,7 +19,8 @@ McpServerOptions options = new()
     ServerInfo = new Implementation { Name = "glance", Version = typeof(AgentTools).Assembly.GetName().Version?.ToString(3) ?? "0.0.0" },
     ServerInstructions = """
         Glance gives read-only access to the databases that the user exposed in the Glance app. Call list_connections
-        first, then run_query with a purpose. Glance logs every call for the user.
+        first. Use list_tables, describe_table, sample_rows or get_schema to learn the data, and run_query with a
+        purpose for other questions. Glance logs every call for the user.
         """,
     Handlers = new McpServerHandlers
     {
