@@ -150,7 +150,7 @@ Rules:
 
 ### Milestone 2: Schema tree + export
 - [x] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
-- [ ] "Open table" with paging
+- [x] "Open table" with paging
 - [ ] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
 - [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
 - [ ] Recent files / connections

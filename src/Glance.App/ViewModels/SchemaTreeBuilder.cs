@@ -23,7 +23,7 @@ public static class SchemaTreeBuilder
 
     private static SchemaNodeViewModel BuildFolder(string text, IEnumerable<SchemaObject> objects, Func<SchemaObject, Task<ObjectDetails>> getDetails)
     {
-        List<SchemaNodeViewModel> children = [.. objects.Select(o => new SchemaNodeViewModel(o.Name, "", () => LoadDetailsAsync(o, getDetails)))];
+        List<SchemaNodeViewModel> children = [.. objects.Select(o => new SchemaNodeViewModel(o.Name, "", () => LoadDetailsAsync(o, getDetails)) { SchemaObject = o })];
         return new SchemaNodeViewModel(text, $"{children.Count}", children);
     }
 

@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
         Editor.SelectionChanged += OnEditorSelectionChanged;
         SchemaTree.Expanding += OnSchemaTreeExpanding;
+        SchemaTree.DoubleTapped += OnSchemaTreeDoubleTapped;
     }
 
     public MainViewModel ViewModel { get; }
@@ -62,6 +63,16 @@ public sealed partial class MainWindow : Window
         if (args.Item is SchemaNodeViewModel node)
         {
             _ = node.LoadChildrenAsync();
+        }
+    }
+
+    private void OnSchemaTreeDoubleTapped(object _, DoubleTappedRoutedEventArgs e)
+    {
+        // In the item template, the data context of each element is its node.
+        if (e.OriginalSource is FrameworkElement { DataContext: SchemaNodeViewModel { SchemaObject: { } schemaObject } })
+        {
+            e.Handled = true;
+            _ = ViewModel.OpenTableAsync(schemaObject);
         }
     }
 

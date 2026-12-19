@@ -26,6 +26,14 @@ public sealed class SqliteProvider : IDatabaseProvider
         return new SqliteConnection(builder.ConnectionString);
     }
 
+    public string QuoteIdentifier(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        // In a quoted name, SQLite reads 2 double quotes as 1.
+        return $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
     public IReadOnlyList<string> SplitBatches(string sql)
     {
         ArgumentNullException.ThrowIfNull(sql);

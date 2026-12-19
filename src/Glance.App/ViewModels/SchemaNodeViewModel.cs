@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 
 using Glance.Core.Mvvm;
+using Glance.Core.Schema;
 
 namespace Glance.App.ViewModels;
 
@@ -43,6 +44,11 @@ public sealed class SchemaNodeViewModel : ObservableObject
     public string Detail { get; }
 
     public ObservableCollection<SchemaNodeViewModel> Children { get; }
+
+    /// <summary>
+    /// The table or view of this node, or <see langword="null"/> for a folder, a column or an index.
+    /// </summary>
+    public SchemaObject? SchemaObject { get; init; }
 
     public bool IsExpanded { get; set; }
 

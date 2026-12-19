@@ -15,6 +15,7 @@ public sealed class MainViewModel : ObservableObject
     private DbConnection? _connection;
     private string _databaseName = "";
     private TimeSpan _duration;
+    private string? _openTableSql;
 
     /// <param name="provider">The provider that opens the database file.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
@@ -101,9 +102,27 @@ public sealed class MainViewModel : ObservableObject
         Status = $"{_databaseName}: {objectCount} tables and views";
     }
 
+    /// <summary>
+    /// Shows all rows of a table or view, page by page. The editor text does not change.
+    /// Does nothing while a run is active.
+    /// </summary>
+    public async Task OpenTableAsync(SchemaObject schemaObject)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        if (!RunCommand.CanExecute(null))
+        {
+            return;
+        }
+
+        // RunAsync uses this text 1 time. The run goes through RunCommand, so Cancel works for it too.
+        _openTableSql = $"SELECT * FROM {_provider.QuoteIdentifier(schemaObject.Name)}";
+        await RunCommand.ExecuteAsync();
+    }
+
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        string sql = string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql;
+        string sql = _openTableSql ?? (string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql);
+        _openTableSql = null;
         IReadOnlyList<string> batches = _provider.SplitBatches(sql);
         if (_connection is null || batches.Count == 0)
         {
