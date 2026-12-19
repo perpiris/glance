@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Glance.App.Controls"
-    xmlns:schema="using:Glance.Core.Schema"
+    xmlns:viewModels="using:Glance.App.ViewModels"
     Title="Glance">
     <Grid Padding="16" RowSpacing="12">
         <Grid.RowDefinitions>
@@ -24,20 +24,25 @@
 
         <Grid Grid.Row="1" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="240" />
+                <ColumnDefinition Width="320" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <ListView ItemsSource="{x:Bind ViewModel.Objects}">
-                <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="schema:SchemaObject">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="{x:Bind Name}" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Kind.ToString()}" />
-                        </StackPanel>
+            <TreeView x:Name="SchemaTree" ItemsSource="{x:Bind ViewModel.SchemaNodes}">
+                <TreeView.ItemTemplate>
+                    <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
+                        <TreeViewItem
+                            HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
+                            IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                            ItemsSource="{x:Bind Children}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{x:Bind Text}" />
+                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
+                            </StackPanel>
+                        </TreeViewItem>
                     </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                </TreeView.ItemTemplate>
+            </TreeView>
 
             <Grid Grid.Column="1" RowSpacing="12">
                 <Grid.RowDefinitions>

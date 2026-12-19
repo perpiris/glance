@@ -36,4 +36,9 @@ public interface IDatabaseProvider
     /// Reads the tables and views of an open connection.
     /// </summary>
     Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the columns, foreign keys, indexes and triggers of 1 table or view.
+    /// </summary>
+    Task<ObjectDetails> GetObjectDetailsAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
 }

@@ -149,7 +149,7 @@ Rules:
 **Done when:** you can open the sample database, run any query or command, and scroll 100k+ rows smoothly.
 
 ### Milestone 2: Schema tree + export
-- [ ] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
+- [x] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
 - [ ] "Open table" with paging
 - [ ] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
 - [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)

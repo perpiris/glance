@@ -3,6 +3,7 @@ using Glance.Providers.Sqlite;
 
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -22,6 +23,7 @@ public sealed partial class MainWindow : Window
         // creates the connection code, and then reports the handlers as unused (IDE0051).
         Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
         Editor.SelectionChanged += OnEditorSelectionChanged;
+        SchemaTree.Expanding += OnSchemaTreeExpanding;
     }
 
     public MainViewModel ViewModel { get; }
@@ -52,6 +54,14 @@ public sealed partial class MainWindow : Window
             {
                 ViewModel.RunCommand.Execute(null);
             }
+        }
+    }
+
+    private void OnSchemaTreeExpanding(TreeView sender, TreeViewExpandingEventArgs args)
+    {
+        if (args.Item is SchemaNodeViewModel node)
+        {
+            _ = node.LoadChildrenAsync();
         }
     }
 
