@@ -33,6 +33,7 @@ public sealed partial class QueryTabView : UserControl
 
         // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
         // creates the connection code, and then reports the handlers as unused (IDE0051).
+        Editor.GetCompletion = Tab.Database.GetCompletionAsync;
         Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
         Editor.SqlChanged += (_, _) =>
         {
@@ -57,6 +58,10 @@ public sealed partial class QueryTabView : UserControl
             {
                 ManualCommitButton.IsChecked = Tab.IsManualCommit;
             }
+            else if (e.PropertyName == nameof(QueryTabViewModel.StatusKind))
+            {
+                VisualStateManager.GoToState(this, Tab.StatusKind.ToString(), useTransitions: false);
+            }
         };
     }
 
@@ -72,6 +77,18 @@ public sealed partial class QueryTabView : UserControl
         // The button changes its state on the click. If the user cancels the question, it goes back.
         await Tab.SetManualCommitAsync(ManualCommitButton.IsChecked == true);
         ManualCommitButton.IsChecked = Tab.IsManualCommit;
+    }
+
+    public static string IconOf(QueryStatusKind kind)
+    {
+        return kind switch
+        {
+            QueryStatusKind.Running => "\uE916",
+            QueryStatusKind.Success => "\uE73E",
+            QueryStatusKind.Error => "\uEA39",
+            QueryStatusKind.Cancelled => "\uE711",
+            _ => "\uE946",
+        };
     }
 
     private void ShowLineNumbers()

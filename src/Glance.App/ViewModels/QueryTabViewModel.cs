@@ -144,7 +144,34 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The message at the left of the status bar.
+    /// </summary>
     public string Status
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    } = "";
+
+    public QueryStatusKind StatusKind
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    }
+
+    /// <summary>
+    /// The rows of the last run, for example "59 rows" or "1 rows affected", or empty.
+    /// </summary>
+    public string RowsText
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    } = "";
+
+    /// <summary>
+    /// The time of the last run, for example "12 ms", or empty.
+    /// </summary>
+    public string DurationText
     {
         get;
         private set => SetProperty(ref field, value);
@@ -235,18 +262,18 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
                 await _transaction.RollbackAsync();
             }
 
-            Status = commit ? "Committed." : "Rolled back.";
+            SetStatus(QueryStatusKind.Success, commit ? "Committed." : "Rolled back.");
         }
         catch (DbException exception) when (commit && _provider.IsLockError(exception))
         {
             // The changes are not lost: the transaction stays open, and the user can commit again.
-            Status = "Cannot commit: another tab reads the database. Run a new query in that tab or close it, then commit again.";
+            SetStatus(QueryStatusKind.Error, "Cannot commit: another tab reads the database. Run a new query in that tab or close it, then commit again.");
             return false;
         }
         catch (DbException exception)
         {
             // For example, the SQL text itself ended the transaction with COMMIT or ROLLBACK.
-            Status = $"Error: {exception.Message}";
+            SetStatus(QueryStatusKind.Error, $"Error: {exception.Message}");
         }
 
         if (closedResult)
@@ -291,7 +318,9 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
 
         // Close the reader of the last run before the next run uses the connection.
         await CloseRunAsync();
-        Status = "Running…";
+        SetStatus(QueryStatusKind.Running, "Executing query…");
+        RowsText = "";
+        DurationText = "";
         DateTimeOffset started = DateTimeOffset.Now;
         Stopwatch stopwatch = Stopwatch.StartNew();
         string? error = null;
@@ -333,12 +362,13 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         catch (DbException exception)
         {
             error = exception.Message;
-            Status = $"Error: {DescribeError(exception)}";
+            SetStatus(QueryStatusKind.Error, $"Error: {DescribeError(exception)}");
+            DurationText = FormatDuration(stopwatch.Elapsed);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             error = "Cancelled.";
-            Status = "Cancelled.";
+            SetStatus(QueryStatusKind.Cancelled, "Cancelled.");
         }
 
         await AddHistoryAsync(new HistoryEntry(started, Database.Profile.DataSource, sql, (long)stopwatch.Elapsed.TotalMilliseconds, error));
@@ -377,7 +407,7 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
 
         try
         {
-            Status = "Exporting…";
+            SetStatus(QueryStatusKind.Running, "Exporting…");
             await result.LoadAllAsync(cancellationToken);
             IEnumerable<IReadOnlyList<object?>> rows = result.Rows.Select(r => r.Values);
             await using (FileStream stream = File.Create(path))
@@ -396,11 +426,11 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
                 }
             }
 
-            Status = $"Exported {result.Rows.Count:N0} rows to {path}";
+            SetStatus(QueryStatusKind.Success, $"Exported {result.Rows.Count:N0} rows to {path}");
         }
         catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
         {
-            Status = $"Error: {exception.Message}";
+            SetStatus(QueryStatusKind.Error, $"Error: {exception.Message}");
         }
     }
 
@@ -416,42 +446,54 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        List<string> parts = [];
+        string? loadError = Run.ResultSets.Count > 0 ? Run.ResultSets[^1].LoadError : null;
         if (Run.Error is not null)
         {
-            parts.Add(Run.BatchCount > 1
+            SetStatus(QueryStatusKind.Error, Run.BatchCount > 1
                 ? $"Error in statement {Run.Error.BatchIndex + 1}: {DescribeError(Run.Error.Exception)}"
                 : $"Error: {DescribeError(Run.Error.Exception)}");
         }
+        else if (loadError is not null)
+        {
+            SetStatus(QueryStatusKind.Error, $"Error: {loadError}");
+        }
+        else
+        {
+            SetStatus(QueryStatusKind.Success, "Query executed successfully.");
+        }
 
+        List<string> rows = [];
         if (Run.ResultSets.Count == 1)
         {
             ResultSetViewModel result = Run.ResultSets[0];
-            parts.Add($"{result.Rows.Count:N0} rows{(result.IsComplete ? "" : " (scroll to load more)")}");
+            // "+" means that more rows load when the user scrolls.
+            rows.Add($"{result.Rows.Count:N0}{(result.IsComplete ? "" : "+")} rows");
         }
         else if (Run.ResultSets.Count > 1)
         {
-            parts.Add($"{Run.ResultSets.Count} results{(Run.ResultSets[^1].IsComplete ? "" : " (scroll the last result to load more)")}");
+            rows.Add($"{Run.ResultSets.Count} results");
         }
 
         if (Run.Error is null && (Run.RecordsAffected > 0 || Run.ResultSets.Count == 0))
         {
-            parts.Add($"{Run.RecordsAffected:N0} rows affected");
+            rows.Add($"{Run.RecordsAffected:N0} rows affected");
         }
 
-        parts.Add($"{_duration.TotalMilliseconds:N0} ms");
-        if (IsTransactionOpen)
-        {
-            parts.Add("Transaction open");
-        }
+        RowsText = string.Join(" · ", rows);
+        DurationText = FormatDuration(_duration);
+    }
 
-        string? loadError = Run.ResultSets.Count > 0 ? Run.ResultSets[^1].LoadError : null;
-        if (loadError is not null)
-        {
-            parts.Add($"Error: {loadError}");
-        }
+    private static string FormatDuration(TimeSpan duration)
+    {
+        return duration.TotalSeconds < 1
+            ? $"{duration.TotalMilliseconds:N0} ms"
+            : $"{duration.TotalSeconds:N2} s";
+    }
 
-        Status = string.Join(" · ", parts);
+    private void SetStatus(QueryStatusKind kind, string message)
+    {
+        StatusKind = kind;
+        Status = message;
     }
 
     private async Task CloseRunAsync()

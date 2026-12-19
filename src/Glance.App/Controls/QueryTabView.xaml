@@ -97,6 +97,98 @@
 
         <controls:ResultsView Grid.Row="3" Run="{x:Bind Tab.Run, Mode=OneWay}" />
 
-        <TextBlock Grid.Row="4" Text="{x:Bind Tab.Status, Mode=OneWay}" />
+        <!--  The status bar of the query, as in SSMS. The visual states below set its color and its icon.  -->
+        <Grid
+            x:Name="StatusBar"
+            Grid.Row="4"
+            Height="28"
+            Margin="-12,4,-12,0"
+            Padding="12,0"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <FontIcon
+                x:Name="StatusIcon"
+                FontSize="14"
+                Glyph="{x:Bind controls:QueryTabView.IconOf(Tab.StatusKind), Mode=OneWay}" />
+            <TextBlock
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Text="{x:Bind Tab.Status, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                ToolTipService.ToolTip="{x:Bind Tab.Status, Mode=OneWay}" />
+            <Border
+                Grid.Column="2"
+                Padding="8,2"
+                VerticalAlignment="Center"
+                Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                BorderBrush="{ThemeResource SystemFillColorCautionBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Visibility="{x:Bind Tab.IsTransactionOpen, Mode=OneWay}">
+                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Transaction open" />
+            </Border>
+            <StackPanel
+                Grid.Column="3"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="6">
+                <Border
+                    Width="10"
+                    Height="10"
+                    Background="{x:Bind controls:ConnectionColors.ToBrush(Tab.Database.Color), Mode=OneWay}"
+                    CornerRadius="5"
+                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Tab.Database.Color), Mode=OneWay}" />
+                <TextBlock Text="{x:Bind Tab.Database.Profile.Name}" ToolTipService.ToolTip="{x:Bind Tab.Database.Profile.DataSource}" />
+            </StackPanel>
+            <TextBlock
+                Grid.Column="4"
+                VerticalAlignment="Center"
+                Text="{x:Bind Tab.RowsText, Mode=OneWay}" />
+            <TextBlock
+                Grid.Column="5"
+                MinWidth="56"
+                VerticalAlignment="Center"
+                Text="{x:Bind Tab.DurationText, Mode=OneWay}"
+                TextAlignment="Right" />
+        </Grid>
+
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="StatusStates">
+                <VisualState x:Name="None" />
+                <VisualState x:Name="Running">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorAttentionBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorAttentionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Success">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorSuccessBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Error">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorCriticalBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Cancelled">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
     </Grid>
 </UserControl>

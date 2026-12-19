@@ -249,43 +249,13 @@
             </Border>
         </Grid>
 
-        <Grid
+        <!--  The messages of the app. The status of a query is in the status bar of its tab.  -->
+        <TextBlock
             Grid.Row="2"
             Padding="16,0"
-            ColumnSpacing="16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <TextBlock
-                VerticalAlignment="Center"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="{x:Bind ViewModel.Status, Mode=OneWay}"
-                TextTrimming="CharacterEllipsis" />
-
-            <!--  The database of the selected tab, with its color.  -->
-            <StackPanel
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                Orientation="Horizontal"
-                Spacing="6">
-                <Border
-                    Width="10"
-                    Height="10"
-                    Background="{x:Bind controls:ConnectionColors.ToBrush(ViewModel.SelectedTab.Database.Color), Mode=OneWay}"
-                    CornerRadius="5"
-                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(ViewModel.SelectedTab.Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
-                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTab.Database.Profile.Name, Mode=OneWay, FallbackValue=''}" />
-            </StackPanel>
-
-            <TextBlock
-                Grid.Column="2"
-                VerticalAlignment="Center"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="Transaction open"
-                Visibility="{x:Bind ViewModel.SelectedTab.IsTransactionOpen, Mode=OneWay, FallbackValue=Collapsed}" />
-        </Grid>
+            VerticalAlignment="Center"
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+            TextTrimming="CharacterEllipsis" />
     </Grid>
 </Window>

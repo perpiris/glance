@@ -6,9 +6,11 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
@@ -32,6 +34,10 @@ public sealed partial class SqlEditor : RichEditBox
     private readonly EditHistory _history = new();
     private EditorState _state = new("", 0, 0);
     private bool _isUpdating;
+    private readonly CompletionList _completionList = new();
+    private readonly Popup _completionPopup;
+    private CompletionResult? _completion;
+    private int _completionVersion;
 
     public SqlEditor()
     {
@@ -48,7 +54,17 @@ public sealed partial class SqlEditor : RichEditBox
         Paste += OnPaste;
         PreviewKeyDown += OnPreviewKeyDown;
         ActualThemeChanged += (_, _) => Highlight(_state.Text);
+
+        _completionPopup = new Popup { Child = _completionList };
+        _completionList.ItemClicked += (_, item) => AcceptCompletion(item);
+        CharacterReceived += OnCharacterReceived;
+        LostFocus += (_, _) => CloseCompletion();
     }
+
+    /// <summary>
+    /// Gets the autocomplete of the database. Without it, the editor shows no autocomplete list.
+    /// </summary>
+    public Func<Task<SqlCompletion>>? GetCompletion { get; set; }
 
     /// <summary>
     /// Raised when the text changes, but not for a change of the colors only.
@@ -191,8 +207,21 @@ public sealed partial class SqlEditor : RichEditBox
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_completionPopup.IsOpen && HandleCompletionKey(e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (!IsKeyDown(VirtualKey.Control))
         {
+            return;
+        }
+
+        if (e.Key == VirtualKey.Space)
+        {
+            e.Handled = true;
+            _ = UpdateCompletionAsync(explicitly: true);
             return;
         }
 
@@ -207,6 +236,112 @@ public sealed partial class SqlEditor : RichEditBox
             e.Handled = true;
             Undo();
         }
+    }
+
+    /// <summary>
+    /// Handles a key while the autocomplete list is open.
+    /// </summary>
+    /// <returns><see langword="true"/> if the key is for the list and the editor must not get it.</returns>
+    private bool HandleCompletionKey(VirtualKey key)
+    {
+        switch (key)
+        {
+            case VirtualKey.Down:
+                _completionList.MoveSelection(1);
+                return true;
+            case VirtualKey.Up:
+                _completionList.MoveSelection(-1);
+                return true;
+            case VirtualKey.PageDown:
+                _completionList.MoveSelection(8);
+                return true;
+            case VirtualKey.PageUp:
+                _completionList.MoveSelection(-8);
+                return true;
+            case VirtualKey.Enter or VirtualKey.Tab:
+                AcceptCompletion(_completionList.SelectedItem);
+                return true;
+            case VirtualKey.Escape:
+                CloseCompletion();
+                return true;
+            case VirtualKey.Back:
+                // The word gets shorter, so the list changes after the editor removes the character.
+                DispatcherQueue.TryEnqueue(() => _ = UpdateCompletionAsync(explicitly: false));
+                return false;
+            case VirtualKey.Left or VirtualKey.Right or VirtualKey.Home or VirtualKey.End:
+                CloseCompletion();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs args)
+    {
+        char character = args.Character;
+        if (char.IsLetterOrDigit(character) || character is '_' or '.')
+        {
+            // The event comes before the editor adds the character, so the list changes after it.
+            DispatcherQueue.TryEnqueue(() => _ = UpdateCompletionAsync(explicitly: false));
+        }
+        else
+        {
+            CloseCompletion();
+        }
+    }
+
+    private async Task UpdateCompletionAsync(bool explicitly)
+    {
+        if (GetCompletion is not { } getCompletion)
+        {
+            return;
+        }
+
+        // The first call can read the columns of all tables. A newer call or a close makes this one old.
+        int version = ++_completionVersion;
+        SqlCompletion completion = await getCompletion();
+        if (version != _completionVersion)
+        {
+            return;
+        }
+
+        CompletionResult? result = _state.SelectionLength == 0 ? completion.Complete(_state.Text, _state.SelectionStart, explicitly) : null;
+        if (result is null)
+        {
+            CloseCompletion();
+            return;
+        }
+
+        _completion = result;
+        _completionList.RequestedTheme = ActualTheme;
+        _completionList.Show(result.Items);
+
+        // Below the cursor. The popup offsets are relative to the window.
+        Document.Selection.GetRect(PointOptions.ClientCoordinates, out Rect caret, out _);
+        Point position = TransformToVisual(null).TransformPoint(new Point(caret.X, caret.Bottom));
+        _completionPopup.XamlRoot = XamlRoot;
+        _completionPopup.HorizontalOffset = position.X;
+        _completionPopup.VerticalOffset = position.Y + 4;
+        _completionPopup.IsOpen = true;
+    }
+
+    private void AcceptCompletion(CompletionItem? item)
+    {
+        if (item is not null && _completion is { } completion)
+        {
+            Document.Selection.SetRange(completion.Start, _state.SelectionStart);
+            Document.Selection.SetText(TextSetOptions.None, item.InsertText);
+            Document.Selection.Collapse(false);
+        }
+
+        CloseCompletion();
+    }
+
+    private void CloseCompletion()
+    {
+        _completionVersion++;
+        _completion = null;
+        _completionPopup.IsOpen = false;
     }
 
     private void Show(EditorState state)

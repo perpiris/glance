@@ -174,7 +174,8 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 - [x] Results grid: lines, header color, yellow NULL cells, rows end at the last column
 - [x] Editor: line numbers, a splitter to change its height
 - [x] A softer light theme and 1 accent color for both themes
-- [ ] Autocomplete in the editor: keywords, tables and columns
+- [x] Autocomplete in the editor: keywords, tables and columns
+- [x] A status bar in each query tab: state, message, transaction, database, rows and time
 - [ ] Format SQL in the editor
 
 ### Milestone 5: MCP server + audit log, Agent Activity
