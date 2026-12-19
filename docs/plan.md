@@ -137,7 +137,7 @@ Rules:
 - [x] `docs/` with plan, brief and ADRs
 
 ### Milestone 1: Run queries (SQLite)
-- [ ] Open a `.db` file and list its tables
+- [x] Open a `.db` file and list its tables
 - [ ] Query editor (plain `TextBox` for now)
 - [ ] Run with Ctrl+Enter; run only the selection if there is one
 - [ ] Results grid (virtualized), paged loading

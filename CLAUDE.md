@@ -20,7 +20,9 @@ dotnet test --project tests/Glance.Core.Tests --filter-class "Glance.Core.Tests.
 dotnet test --project tests/Glance.Core.Tests --filter-method "*CancelStopsTheActionWithoutAnException"
 ```
 
-CI (`.github/workflows/build.yml`, `windows-latest`) runs restore, format check, Release build and tests. The test step uses `--ignore-exit-code 8` (exit code 8 = 0 tests ran) until every test project has tests.
+CI (`.github/workflows/build.yml`, `windows-latest`) runs restore, format check, Release build and tests. A test project with 0 tests fails the run (Microsoft.Testing.Platform exit code 8).
+
+Provider tests in `tests/Glance.Providers.Tests` use `samples/chinook.db`, which the project copies to its output folder. Open it with `isReadOnly: true`. For a database that a test changes, use `:memory:`.
 
 ## Strict build
 

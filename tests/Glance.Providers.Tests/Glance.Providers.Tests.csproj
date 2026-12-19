@@ -15,4 +15,8 @@
     <ProjectReference Include="..\..\src\Glance.Providers.Sqlite\Glance.Providers.Sqlite.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\..\samples\chinook.db" Link="chinook.db" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

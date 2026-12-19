@@ -1,0 +1,32 @@
+using System.Data.Common;
+
+using Glance.Core.Schema;
+
+namespace Glance.Core.Providers;
+
+/// <summary>
+/// The parts of database access that are different for each database engine.
+/// Query execution with <see cref="DbCommand"/> and <see cref="DbDataReader"/> is shared and is not part of a provider.
+/// </summary>
+public interface IDatabaseProvider
+{
+    /// <summary>
+    /// A short, stable identifier, for example "sqlite". <see cref="ConnectionProfile.ProviderId"/> refers to it.
+    /// </summary>
+    string Id { get; }
+
+    /// <summary>
+    /// Creates a connection that is not open yet.
+    /// </summary>
+    /// <param name="profile">The connection to create.</param>
+    /// <param name="isReadOnly">
+    /// If <see langword="true"/>, the database engine itself must refuse all writes.
+    /// Do not rely on a check of the SQL text.
+    /// </param>
+    DbConnection CreateConnection(ConnectionProfile profile, bool isReadOnly);
+
+    /// <summary>
+    /// Reads the tables and views of an open connection.
+    /// </summary>
+    Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);
+}

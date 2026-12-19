@@ -33,5 +33,4 @@ jobs:
         run: dotnet build Glance.slnx --configuration Release --no-restore
 
       - name: Test
-        # Exit code 8 means "0 tests ran". Remove --ignore-exit-code 8 when every test project has tests.
-        run: dotnet test --solution Glance.slnx --configuration Release --no-build --ignore-exit-code 8
+        run: dotnet test --solution Glance.slnx --configuration Release --no-build
