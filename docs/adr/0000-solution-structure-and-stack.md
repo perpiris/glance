@@ -42,7 +42,7 @@ Rules:
 | SQL Server | `Microsoft.Data.SqlClient` |
 | MySQL / MariaDB, PostgreSQL (later) | `MySqlConnector`, `Npgsql` |
 | MCP | `ModelContextProtocol` (official C# SDK) |
-| Tests | xUnit |
+| Tests | xUnit v3 (`xunit.v3`) on Microsoft.Testing.Platform, set in `global.json`. No `Microsoft.NET.Test.Sdk` and no `xunit.runner.visualstudio` |
 | Package versions | Central package management (`Directory.Packages.props`) |
 
 ## Packaging
@@ -75,7 +75,7 @@ Not chosen now:
 
 - Development is in Rider. The WinUI build tools (XAML compiler, Windows API projections) come from NuGet, so `dotnet build` and Rider can build the app.
 - Visual Studio is optional. Use it as a fallback for WinUI build problems, for the XAML Live Visual Tree, and later for MSIX packaging.
-- **NOT VERIFIED:** a WinUI build with `dotnet build` on this machine. The first build of `Glance.App` checks this.
+- **VERIFIED:** `dotnet build` builds `Glance.App` (WinUI 3) on this machine with no Visual Studio step. `Glance.slnx` maps the solution platform `Any CPU` to `x64` for `Glance.App`, because a self-contained Windows App SDK app needs a real platform.
 
 ## Branch rules and CI
 
@@ -136,4 +136,6 @@ Not chosen:
 
 - **`AnalysisMode` `All`:** stricter, but it turns on rules that do not fit a UI app, for example `CA2007` (`ConfigureAwait`) and `CA1303` (localize literals).
 
-**NOT VERIFIED:** `IDE0003` (remove `this.`) did not fail a test build. Check this at the first build of the real projects.
+- CI runs `dotnet format --verify-no-changes` before the build. It also checks `.editorconfig` rules that the build does not check, for example `insert_final_newline = false`.
+
+**NOT VERIFIED:** `IDE0003` (remove `this.`) did not fail a test build. Check this when there is more code.
