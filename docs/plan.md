@@ -157,11 +157,13 @@ Rules:
 - [x] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
 
 ### Milestone 3: Editor and safety
-- [ ] Syntax-highlighting editor (pick a native control; avoid WebView2 + Monaco if possible)
-- [ ] Multiple query tabs, query history
-- [ ] Warn before `UPDATE` / `DELETE` without `WHERE`
-- [ ] Optional manual-commit mode (Commit / Rollback)
+- [x] Syntax-highlighting editor (see [ADR 0002](adr/0002-sql-editor.md))
+- [x] Multiple query tabs (1 connection each), query history
+- [x] Optional manual-commit mode (Commit / Rollback), and a lock wait of 5 seconds
 - [ ] Color-coded connections (e.g. red for production)
+- [ ] Several open databases: 1 root node for each database in the schema tree, as the Object Explorer in SSMS. Each tab belongs to 1 database and shows its name. Opening a file that is already open selects it.
+
+Dropped: a warning before `UPDATE` / `DELETE` without `WHERE`. A dialog for each such run gets clicked away. Manual-commit mode and color-coded connections protect better.
 
 ### Milestone 4: UI design
 All main parts of the window exist after milestone 3, so the design pass comes here. The Agent Activity view in milestone 5 follows this design.

@@ -45,6 +45,11 @@ public interface IDatabaseProvider
     string FormatLiteral(object? value);
 
     /// <summary>
+    /// Returns <see langword="true"/> if the error says that another connection holds a lock that this connection waited for.
+    /// </summary>
+    bool IsLockError(DbException exception);
+
+    /// <summary>
     /// Reads the tables and views of an open connection.
     /// </summary>
     Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);

@@ -1,7 +1,7 @@
 namespace Glance.Core.Query;
 
 /// <summary>
-/// The result of <see cref="QueryRunner.RunAsync"/>.
+/// The result of <see cref="QueryRunner.RunAsync(System.Data.Common.DbConnection, System.Data.Common.DbTransaction?, IReadOnlyList{string}, CancellationToken)"/>.
 /// </summary>
 public sealed class QueryRunResult : IAsyncDisposable
 {
