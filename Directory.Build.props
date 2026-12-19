@@ -16,16 +16,11 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 
     <!-- Latest .NET analyzers (CAxxxx) with the recommended rule set as warnings. -->
-    <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
 
     <!-- IDE0005 (unnecessary usings) runs in build only when XML docs are generated. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- CS1591: missing XML comment on public members. Not required. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-  </PropertyGroup>
-
-  <PropertyGroup Label="Build output">
-    <Deterministic>true</Deterministic>
   </PropertyGroup>
 </Project>

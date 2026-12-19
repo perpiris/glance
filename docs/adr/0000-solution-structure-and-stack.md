@@ -97,7 +97,7 @@ Repository merge settings:
 - Squash merge only. Merge commits and rebase merge are off.
 - The squash commit uses the PR title and the PR description.
 - Head branches are deleted after the merge.
-- Auto-merge and "Update branch" are on.
+- "Update branch" is on, because the ruleset requires that a branch is up to date with `master`.
 
 ## Packages
 
