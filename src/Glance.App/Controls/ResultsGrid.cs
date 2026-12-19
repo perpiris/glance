@@ -28,6 +28,7 @@ public sealed partial class ResultsGrid : UserControl
     private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal };
     private readonly ItemsRepeater _rows = new();
     private readonly RowFactory _rowFactory = new();
+    private bool _isLoadQueued;
 
     public ResultsGrid()
     {
@@ -117,10 +118,20 @@ public sealed partial class ResultsGrid : UserControl
     private void OnElementPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
     {
         ResultSetViewModel? result = Result;
-        if (result is not null && args.Index >= result.Rows.Count - LoadMoreDistance)
+        if (result is null || result.IsComplete || _isLoadQueued || args.Index < result.Rows.Count - LoadMoreDistance)
         {
-            _ = result.LoadMoreAsync();
+            return;
         }
+
+        // ElementPrepared runs during the layout pass, and Microsoft.Data.Sqlite reads synchronously.
+        // If a page is added to the rows during the layout pass, the ItemsRepeater shows only its first row.
+        // So the page loads after the layout pass, and only 1 load waits at a time.
+        _isLoadQueued = true;
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            _isLoadQueued = false;
+            await result.LoadMoreAsync();
+        });
     }
 
     /// <summary>

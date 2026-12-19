@@ -15,6 +15,7 @@ public sealed class MainViewModel : ObservableObject
     private DbConnection? _connection;
     private string _databaseName = "";
     private TimeSpan _duration;
+    private string? _openTableSql;
 
     /// <param name="provider">The provider that opens the database file.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
@@ -36,9 +37,9 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand RunCommand { get; }
 
     /// <summary>
-    /// The tables and views of the open database.
+    /// The root nodes of the schema tree of the open database.
     /// </summary>
-    public ObservableCollection<SchemaObject> Objects { get; } = [];
+    public ObservableCollection<SchemaNodeViewModel> SchemaNodes { get; } = [];
 
     /// <summary>
     /// The text of the query editor.
@@ -82,10 +83,11 @@ public sealed class MainViewModel : ObservableObject
         ConnectionProfile profile = new(Path.GetFileName(path), _provider.Id, path);
         // The user has full read and write access. Only agents get read-only connections.
         DbConnection connection = _provider.CreateConnection(profile, isReadOnly: false);
+        int objectCount;
         try
         {
             await connection.OpenAsync(cancellationToken);
-            await LoadSchemaAsync(connection, cancellationToken);
+            objectCount = await LoadSchemaAsync(connection, cancellationToken);
         }
         catch (DbException exception)
         {
@@ -97,12 +99,30 @@ public sealed class MainViewModel : ObservableObject
         _connection = connection;
         _databaseName = profile.Name;
         RunCommand.NotifyCanExecuteChanged();
-        Status = $"{_databaseName}: {Objects.Count} tables and views";
+        Status = $"{_databaseName}: {objectCount} tables and views";
+    }
+
+    /// <summary>
+    /// Shows all rows of a table or view, page by page. The editor text does not change.
+    /// Does nothing while a run is active.
+    /// </summary>
+    public async Task OpenTableAsync(SchemaObject schemaObject)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        if (!RunCommand.CanExecute(null))
+        {
+            return;
+        }
+
+        // RunAsync uses this text 1 time. The run goes through RunCommand, so Cancel works for it too.
+        _openTableSql = $"SELECT * FROM {_provider.QuoteIdentifier(schemaObject.Name)}";
+        await RunCommand.ExecuteAsync();
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        string sql = string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql;
+        string sql = _openTableSql ?? (string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql);
+        _openTableSql = null;
         IReadOnlyList<string> batches = _provider.SplitBatches(sql);
         if (_connection is null || batches.Count == 0)
         {
@@ -125,8 +145,12 @@ public sealed class MainViewModel : ObservableObject
             Run = run;
             UpdateRunStatus();
 
-            // Any batch can be DDL, for example CREATE TABLE.
-            await LoadSchemaAsync(_connection, cancellationToken);
+            // A batch without rows can be DDL, for example CREATE TABLE. A reload collapses the tree,
+            // so a run where every batch returned rows does not reload it.
+            if (run.ResultSets.Count != run.BatchCount)
+            {
+                await LoadSchemaAsync(_connection, cancellationToken);
+            }
         }
         catch (DbException exception)
         {
@@ -184,14 +208,18 @@ public sealed class MainViewModel : ObservableObject
         Status = string.Join(" · ", parts);
     }
 
-    private async Task LoadSchemaAsync(DbConnection connection, CancellationToken cancellationToken)
+    /// <returns>The number of tables and views.</returns>
+    private async Task<int> LoadSchemaAsync(DbConnection connection, CancellationToken cancellationToken)
     {
         DatabaseSchema schema = await _provider.GetSchemaAsync(connection, cancellationToken);
-        Objects.Clear();
-        foreach (SchemaObject schemaObject in schema.Objects)
+        SchemaNodes.Clear();
+        foreach (SchemaNodeViewModel node in SchemaTreeBuilder.BuildRoots(
+            schema, o => _provider.GetObjectDetailsAsync(connection, o, CancellationToken.None)))
         {
-            Objects.Add(schemaObject);
+            SchemaNodes.Add(node);
         }
+
+        return schema.Objects.Count;
     }
 
     private async Task CloseRunAsync()
@@ -218,6 +246,6 @@ public sealed class MainViewModel : ObservableObject
             RunCommand.NotifyCanExecuteChanged();
         }
 
-        Objects.Clear();
+        SchemaNodes.Clear();
     }
 }

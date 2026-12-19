@@ -33,7 +33,18 @@ public interface IDatabaseProvider
     IReadOnlyList<string> SplitBatches(string sql);
 
     /// <summary>
+    /// Quotes a table or column name, so that it is safe to put into SQL text.
+    /// SQLite: <c>"name"</c>. SQL Server (later): <c>[name]</c>.
+    /// </summary>
+    string QuoteIdentifier(string name);
+
+    /// <summary>
     /// Reads the tables and views of an open connection.
     /// </summary>
     Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the columns, foreign keys, indexes and triggers of 1 table or view.
+    /// </summary>
+    Task<ObjectDetails> GetObjectDetailsAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
 }

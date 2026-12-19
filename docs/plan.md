@@ -148,7 +148,28 @@ Rules:
 
 **Done when:** you can open the sample database, run any query or command, and scroll 100k+ rows smoothly.
 
-### Milestone 2: MCP server + audit log
+### Milestone 2: Schema tree + export
+- [x] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
+- [x] "Open table" with paging
+- [ ] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
+- [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
+- [ ] Recent files / connections
+- [ ] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
+
+### Milestone 3: Editor and safety
+- [ ] Syntax-highlighting editor (pick a native control; avoid WebView2 + Monaco if possible)
+- [ ] Multiple query tabs, query history
+- [ ] Warn before `UPDATE` / `DELETE` without `WHERE`
+- [ ] Optional manual-commit mode (Commit / Rollback)
+- [ ] Color-coded connections (e.g. red for production)
+
+### Milestone 4: UI design
+All main parts of the window exist after milestone 3, so the design pass comes here. The Agent Activity view in milestone 5 follows this design.
+- [ ] Window layout, toolbar and status bar
+- [ ] Icons and spacing
+- [ ] Mica background, dark and light theme
+
+### Milestone 5: MCP server + audit log, Agent Activity
 - [ ] `Glance.Mcp` console project using the official C# MCP SDK (`ModelContextProtocol` NuGet; check current version)
 - [ ] Shared connections config read from Core
 - [ ] Tools: `list_connections`, `list_tables`, `describe_table`, `sample_rows`, `run_query`, `get_schema`
@@ -156,30 +177,9 @@ Rules:
 - [ ] Audit log with all fields and rules above, from the first version
 - [ ] "Expose to agents" switch per connection
 - [ ] Sample MCP config for Claude Code / VS Code
-
-**Done when:** a coding agent can explore the sample database, every query appears in `audit.db`, and a write attempt is blocked and logged.
-
-### Milestone 3: Schema tree + export
-- [ ] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
-- [ ] "Open table" with paging
-- [ ] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
-- [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
-- [ ] Recent files / connections
-- [ ] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
-
-### Milestone 4: Editor, safety, Agent Activity
-- [ ] Syntax-highlighting editor (pick a native control; avoid WebView2 + Monaco if possible)
-- [ ] Multiple query tabs, query history
-- [ ] Warn before `UPDATE` / `DELETE` without `WHERE`
-- [ ] Optional manual-commit mode (Commit / Rollback)
-- [ ] Color-coded connections (e.g. red for production)
 - [ ] **Agent Activity view:** timeline by session; filter by agent, connection, status; highlight blocked/failed; click to open the SQL in a tab
 
-### Milestone 5: UI design
-All main parts of the window exist after milestone 4, so the design pass comes here.
-- [ ] Window layout, toolbar and status bar
-- [ ] Icons and spacing
-- [ ] Mica background, dark and light theme
+**Done when:** a coding agent can explore the sample database, every query appears in `audit.db`, and a write attempt is blocked and logged.
 
 ### Milestone 6: SQL Server provider
 - [ ] `Glance.Providers.SqlServer` with Microsoft.Data.SqlClient
@@ -244,7 +244,7 @@ All main parts of the window exist after milestone 4, so the design pass comes h
 | Milestone | Concepts |
 |---|---|
 | 1 | ADO.NET (`DbConnection`, `DbCommand`, `DbDataReader`), async/cancellation, MVVM, UI virtualization |
-| 2 | MCP protocol, read-only connections, SQLite locking/WAL, parameterized queries |
-| 3 | Database metadata catalogs (`sqlite_master`, `PRAGMA`) |
-| 4 | Transactions (commit/rollback) |
+| 2 | Database metadata catalogs (`sqlite_master`, `PRAGMA`) |
+| 3 | Transactions (commit/rollback) |
+| 5 | MCP protocol, read-only connections, SQLite locking/WAL, parameterized queries |
 | 6 | SQL Server `sys.*` views, logins and permissions, batches, multiple result sets |

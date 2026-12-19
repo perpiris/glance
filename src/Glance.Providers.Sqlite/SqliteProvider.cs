@@ -26,11 +26,19 @@ public sealed class SqliteProvider : IDatabaseProvider
         return new SqliteConnection(builder.ConnectionString);
     }
 
+    public string QuoteIdentifier(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        // In a quoted name, SQLite reads 2 double quotes as 1.
+        return $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
     public IReadOnlyList<string> SplitBatches(string sql)
     {
         ArgumentNullException.ThrowIfNull(sql);
 
-        // sqlite3_complete is the SQLite tokenizer: it knows ';' in strings, comments and trigger bodies.
+        // sqlite3_complete is the SQLite tokeniser: it knows ';' in strings, comments and trigger bodies.
         // SQLitePCLRaw comes with Microsoft.Data.Sqlite. Init() is necessary before the first SQLite call.
         Batteries_V2.Init();
 
@@ -72,6 +80,124 @@ public sealed class SqliteProvider : IDatabaseProvider
         }
 
         return new DatabaseSchema(objects);
+    }
+
+    public async Task<ObjectDetails> GetObjectDetailsAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(schemaObject);
+
+        IReadOnlyList<ColumnInfo> columns = await ReadColumnsAsync(connection, schemaObject.Name, cancellationToken);
+        // A view has columns only.
+        return schemaObject.Kind == SchemaObjectKind.View
+            ? new ObjectDetails(columns, [], [], [])
+            : new ObjectDetails(
+                columns,
+                await ReadForeignKeysAsync(connection, schemaObject.Name, cancellationToken),
+                await ReadIndexesAsync(connection, schemaObject.Name, cancellationToken),
+                await ReadTriggersAsync(connection, schemaObject.Name, cancellationToken));
+    }
+
+    // The Read*Async methods give the name to the pragma functions as a parameter, so a name is never put into the SQL text.
+
+    private static async Task<IReadOnlyList<ColumnInfo>> ReadColumnsAsync(DbConnection connection, string name, CancellationToken cancellationToken)
+    {
+        List<ColumnInfo> columns = [];
+        await using DbCommand command = CreateObjectCommand(
+            connection, """SELECT name, type, "notnull", pk FROM pragma_table_info($name) ORDER BY cid""", name);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            columns.Add(new ColumnInfo(reader.GetString(0), reader.GetString(1), reader.GetInt64(2) == 0, reader.GetInt32(3)));
+        }
+
+        return columns;
+    }
+
+    private static async Task<IReadOnlyList<ForeignKeyInfo>> ReadForeignKeysAsync(DbConnection connection, string name, CancellationToken cancellationToken)
+    {
+        List<ForeignKeyInfo> foreignKeys = [];
+        await using DbCommand command = CreateObjectCommand(
+            connection, """SELECT id, "table", "from", "to" FROM pragma_foreign_key_list($name) ORDER BY id, seq""", name);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        long currentId = -1;
+        List<string> from = [];
+        List<string> to = [];
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            long id = reader.GetInt64(0);
+            if (id != currentId)
+            {
+                currentId = id;
+                from = [];
+                to = [];
+                foreignKeys.Add(new ForeignKeyInfo(from, reader.GetString(1), to));
+            }
+
+            from.Add(reader.GetString(2));
+            // "to" is NULL if the key refers to the primary key without naming its columns.
+            if (!reader.IsDBNull(3))
+            {
+                to.Add(reader.GetString(3));
+            }
+        }
+
+        return foreignKeys;
+    }
+
+    private static async Task<IReadOnlyList<IndexInfo>> ReadIndexesAsync(DbConnection connection, string name, CancellationToken cancellationToken)
+    {
+        List<IndexInfo> indexes = [];
+        await using DbCommand command = CreateObjectCommand(
+            connection,
+            """
+            SELECT il.name, il."unique", ii.name
+            FROM pragma_index_list($name) AS il
+            JOIN pragma_index_info(il.name) AS ii
+            ORDER BY il.name COLLATE NOCASE, ii.seqno
+            """,
+            name);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<string> indexColumns = [];
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            string indexName = reader.GetString(0);
+            if (indexes.Count == 0 || indexes[^1].Name != indexName)
+            {
+                indexColumns = [];
+                indexes.Add(new IndexInfo(indexName, reader.GetInt64(1) != 0, indexColumns));
+            }
+
+            // The column name is NULL for an expression.
+            indexColumns.Add(reader.IsDBNull(2) ? "(expression)" : reader.GetString(2));
+        }
+
+        return indexes;
+    }
+
+    private static async Task<IReadOnlyList<string>> ReadTriggersAsync(DbConnection connection, string name, CancellationToken cancellationToken)
+    {
+        List<string> triggers = [];
+        await using DbCommand command = CreateObjectCommand(
+            connection, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = $name ORDER BY name COLLATE NOCASE", name);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            triggers.Add(reader.GetString(0));
+        }
+
+        return triggers;
+    }
+
+    private static DbCommand CreateObjectCommand(DbConnection connection, string sql, string name)
+    {
+        DbCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        DbParameter parameter = command.CreateParameter();
+        parameter.ParameterName = "$name";
+        parameter.Value = name;
+        command.Parameters.Add(parameter);
+        return command;
     }
 
     private static void AddBatch(List<string> batches, string text)
