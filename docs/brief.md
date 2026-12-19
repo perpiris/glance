@@ -39,4 +39,4 @@ DBA tools, visual query designers, cloud sync and accounts.
 
 ## Current status
 
-Milestone 1 (run queries on SQLite) is done. Next: milestone 2 (schema tree and export). See [plan.md](plan.md#4-milestones).
+Milestones 1 (run queries on SQLite) and 2 (schema tree and export) are done. Next: milestone 3 (editor and safety). See [plan.md](plan.md#4-milestones).
