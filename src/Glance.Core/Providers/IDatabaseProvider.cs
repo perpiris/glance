@@ -26,6 +26,13 @@ public interface IDatabaseProvider
     DbConnection CreateConnection(ConnectionProfile profile, bool isReadOnly);
 
     /// <summary>
+    /// Splits a SQL text into parts that run one after another, each as its own command.
+    /// SQLite: 1 statement for each part. SQL Server (later): split on <c>GO</c>.
+    /// Parts that contain only white space or only <c>;</c> are not returned.
+    /// </summary>
+    IReadOnlyList<string> SplitBatches(string sql);
+
+    /// <summary>
     /// Reads the tables and views of an open connection.
     /// </summary>
     Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);

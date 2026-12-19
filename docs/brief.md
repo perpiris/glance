@@ -39,4 +39,4 @@ DBA tools, visual query designers, cloud sync and accounts.
 
 ## Current status
 
-Milestone 0 (setup). See [plan.md](plan.md#4-milestones).
+Milestone 1 (run queries on SQLite) is done. Next: milestone 2 (MCP server and audit log). See [plan.md](plan.md#4-milestones).

@@ -5,6 +5,8 @@ using Glance.Core.Schema;
 
 using Microsoft.Data.Sqlite;
 
+using SQLitePCL;
+
 namespace Glance.Providers.Sqlite;
 
 public sealed class SqliteProvider : IDatabaseProvider
@@ -22,6 +24,30 @@ public sealed class SqliteProvider : IDatabaseProvider
             Mode = isReadOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
         };
         return new SqliteConnection(builder.ConnectionString);
+    }
+
+    public IReadOnlyList<string> SplitBatches(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+
+        // sqlite3_complete is the SQLite tokenizer: it knows ';' in strings, comments and trigger bodies.
+        // SQLitePCLRaw comes with Microsoft.Data.Sqlite. Init() is necessary before the first SQLite call.
+        Batteries_V2.Init();
+
+        List<string> batches = [];
+        int start = 0;
+        for (int end = sql.IndexOf(';'); end >= 0; end = sql.IndexOf(';', end + 1))
+        {
+            string candidate = sql[start..(end + 1)];
+            if (raw.sqlite3_complete(candidate) != 0)
+            {
+                AddBatch(batches, candidate);
+                start = end + 1;
+            }
+        }
+
+        AddBatch(batches, sql[start..]);
+        return batches;
     }
 
     public async Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken)
@@ -46,5 +72,14 @@ public sealed class SqliteProvider : IDatabaseProvider
         }
 
         return new DatabaseSchema(objects);
+    }
+
+    private static void AddBatch(List<string> batches, string text)
+    {
+        string trimmed = text.Trim();
+        if (trimmed.Length > 0 && trimmed != ";")
+        {
+            batches.Add(trimmed);
+        }
     }
 }
