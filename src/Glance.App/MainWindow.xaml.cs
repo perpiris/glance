@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         AppPaths paths = new();
+        _settingsStore = new SettingsStore(paths);
         ViewModel = new MainViewModel(
             new SqliteProvider(),
             new ConnectionStore(paths),
@@ -31,18 +32,31 @@ public sealed partial class MainWindow : Window
             PickSaveFileAsync,
             AskToEndTransactionAsync);
         InitializeComponent();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
 
         // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
         // creates the connection code, and then reports the handlers as unused (IDE0051).
         SchemaTree.Expanding += OnSchemaTreeExpanding;
         SchemaTree.DoubleTapped += OnSchemaTreeDoubleTapped;
         SchemaTree.RightTapped += OnSchemaTreeRightTapped;
+        TreeGrip.DragStarted += (_, _) => _treeWidthAtDragStart = TreeColumn.ActualWidth;
+        TreeGrip.Dragged += (_, distance) => TreeColumn.Width = new GridLength(ClampTreeWidth(_treeWidthAtDragStart + distance));
+        TreeGrip.DragCompleted += (_, _) => _ = SaveTreeWidthAsync();
         RecentMenu.Opening += OnRecentMenuOpening;
         HistoryFlyout.Opening += (_, _) => _ = ViewModel.LoadHistoryAsync();
         HistoryList.ItemClick += OnHistoryItemClick;
         QueryTabs.AddTabButtonClick += (_, _) => _ = ViewModel.NewTabAsync();
         QueryTabs.TabCloseRequested += (sender, args) => _ = ViewModel.CloseTabAsync((QueryTabViewModel)args.Tab.Tag);
         QueryTabs.SelectionChanged += (_, _) => ViewModel.SelectedTab = (QueryTabs.SelectedItem as TabViewItem)?.Tag as QueryTabViewModel;
+        AddShortcut(VirtualKey.O, () => ViewModel.OpenCommand.Execute(null));
+        AddShortcut(VirtualKey.H, () =>
+        {
+            if (HistoryButton.IsEnabled)
+            {
+                HistoryFlyout.ShowAt(HistoryButton);
+            }
+        });
         AddShortcut(VirtualKey.T, () => _ = ViewModel.NewTabAsync());
         AddShortcut(VirtualKey.W, () =>
         {
@@ -58,9 +72,15 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += OnAppWindowClosing;
 
         _ = ViewModel.LoadRecentAsync();
+        _ = LoadTreeWidthAsync();
     }
 
+    private const double MinTreeWidth = 180;
+    private const double MaxTreeWidth = 800;
+
+    private readonly SettingsStore _settingsStore;
     private bool _canClose;
+    private double _treeWidthAtDragStart;
 
     public MainViewModel ViewModel { get; }
 
@@ -77,6 +97,36 @@ public sealed partial class MainWindow : Window
         {
             _canClose = true;
             Close();
+        }
+    }
+
+    private static double ClampTreeWidth(double width)
+    {
+        return Math.Clamp(width, MinTreeWidth, MaxTreeWidth);
+    }
+
+    private async Task LoadTreeWidthAsync()
+    {
+        try
+        {
+            AppSettings settings = await _settingsStore.GetAsync(CancellationToken.None);
+            TreeColumn.Width = new GridLength(ClampTreeWidth(settings.TreeWidth));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The pane keeps its default width.
+        }
+    }
+
+    private async Task SaveTreeWidthAsync()
+    {
+        try
+        {
+            await _settingsStore.SaveAsync(new AppSettings(TreeColumn.ActualWidth), CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The next drag saves it again. The width is not important enough for an error.
         }
     }
 
@@ -107,7 +157,8 @@ public sealed partial class MainWindow : Window
             args.Handled = true;
             action();
         };
-        QueryTabs.KeyboardAccelerators.Add(accelerator);
+        // On the root element, so the shortcut also works while no database is open and the tabs are hidden.
+        Content.KeyboardAccelerators.Add(accelerator);
     }
 
     private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)

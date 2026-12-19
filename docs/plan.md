@@ -167,9 +167,9 @@ Dropped: a warning before `UPDATE` / `DELETE` without `WHERE`. A dialog for each
 
 ### Milestone 4: UI design
 All main parts of the window exist after milestone 3, so the design pass comes here. The Agent Activity view in milestone 5 follows this design.
-- [ ] Window layout, toolbar and status bar
+- [x] Window layout, toolbar and status bar
 - [ ] Icons and spacing
-- [ ] Mica background, dark and light theme
+- [x] Mica background, dark and light theme
 
 ### Milestone 5: MCP server + audit log, Agent Activity
 - [ ] `Glance.Mcp` console project using the official C# MCP SDK (`ModelContextProtocol` NuGet; check current version)

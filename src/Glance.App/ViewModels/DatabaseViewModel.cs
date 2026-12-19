@@ -15,6 +15,9 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly IDatabaseProvider _provider;
 
+    // The folders of the tree (Tables, Views) with all their objects, also the objects that the filter hides.
+    private List<(SchemaNodeViewModel Folder, List<SchemaNodeViewModel> Objects)> _folders = [];
+
     private DatabaseViewModel(IDatabaseProvider provider, ConnectionProfile profile, DbConnection connection)
     {
         _provider = provider;
@@ -38,6 +41,19 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
         get;
         set => SetProperty(ref field, value);
     }
+
+    /// <summary>
+    /// The text that the names of the shown tables and views contain. The compare ignores case. Empty shows all.
+    /// </summary>
+    public string Filter
+    {
+        get;
+        set
+        {
+            field = value;
+            ApplyFilter();
+        }
+    } = "";
 
     /// <summary>
     /// The root node of the database in the schema tree.
@@ -85,11 +101,34 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
     public async Task LoadSchemaAsync(CancellationToken cancellationToken)
     {
         DatabaseSchema schema = await _provider.GetSchemaAsync(Connection, cancellationToken);
+        IReadOnlyList<SchemaNodeViewModel> folders = SchemaTreeBuilder.BuildRoots(
+            schema, o => _provider.GetObjectDetailsAsync(Connection, o, CancellationToken.None));
+        _folders = [.. folders.Select(f => (f, f.Children.ToList()))];
         Node.Children.Clear();
-        foreach (SchemaNodeViewModel node in SchemaTreeBuilder.BuildRoots(
-            schema, o => _provider.GetObjectDetailsAsync(Connection, o, CancellationToken.None)))
+        foreach (SchemaNodeViewModel folder in folders)
         {
-            Node.Children.Add(node);
+            Node.Children.Add(folder);
+        }
+
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        foreach ((SchemaNodeViewModel folder, List<SchemaNodeViewModel> objects) in _folders)
+        {
+            List<SchemaNodeViewModel> shown = [.. objects.Where(o => o.Text.Contains(Filter, StringComparison.CurrentCultureIgnoreCase))];
+            folder.Children.Clear();
+            foreach (SchemaNodeViewModel node in shown)
+            {
+                folder.Children.Add(node);
+            }
+
+            folder.Detail = Filter.Length == 0 ? $"{objects.Count}" : $"{shown.Count} of {objects.Count}";
+            if (Filter.Length > 0 && shown.Count > 0)
+            {
+                folder.IsExpanded = true;
+            }
         }
     }
 

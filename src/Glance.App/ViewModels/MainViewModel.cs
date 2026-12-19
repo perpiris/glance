@@ -117,6 +117,24 @@ public sealed class MainViewModel : ObservableObject
     } = "";
 
     /// <summary>
+    /// The text to find in the names of the tables and views of all databases. The compare ignores case.
+    /// </summary>
+    public string TreeSearch
+    {
+        get;
+        set
+        {
+            if (SetProperty(ref field, value))
+            {
+                foreach (DatabaseViewModel database in _databases)
+                {
+                    database.Filter = value;
+                }
+            }
+        }
+    } = "";
+
+    /// <summary>
     /// <see langword="true"/> while at least 1 database is open. The tabs show only then.
     /// </summary>
     public bool IsDatabaseOpen => _databases.Count > 0;
@@ -478,6 +496,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         database.Color = await GetColorAsync(profile);
+        database.Filter = TreeSearch;
         _databases.Add(database);
         SchemaNodes.Add(database.Node);
         OnPropertyChanged(nameof(IsDatabaseOpen));

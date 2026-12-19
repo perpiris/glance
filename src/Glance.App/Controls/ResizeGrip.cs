@@ -8,10 +8,10 @@ using Microsoft.UI.Xaml.Media;
 namespace Glance.App.Controls;
 
 /// <summary>
-/// A thin area at the right edge of a column header. Drag it to change the width of the column.
+/// A thin area at the right edge of a column header or a pane. Drag it to change the width of the column or the pane.
 /// </summary>
 /// <remarks>A <see cref="Grid"/> subclass, because only a subclass can set the cursor (<c>ProtectedCursor</c>).</remarks>
-internal sealed partial class ResizeGrip : Grid
+public sealed partial class ResizeGrip : Grid
 {
     private double? _startX;
 
@@ -38,6 +38,11 @@ internal sealed partial class ResizeGrip : Grid
     /// </summary>
     public event EventHandler<double>? Dragged;
 
+    /// <summary>
+    /// Raised when the user releases the pointer at the end of a drag.
+    /// </summary>
+    public event EventHandler? DragCompleted;
+
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         // The position is relative to the window, because the grip itself moves with the edge of the column.
@@ -58,8 +63,13 @@ internal sealed partial class ResizeGrip : Grid
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        bool wasDragging = _startX is not null;
         _startX = null;
         ReleasePointerCapture(e.Pointer);
         e.Handled = true;
+        if (wasDragging)
+        {
+            DragCompleted?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

@@ -6,88 +6,179 @@
     xmlns:controls="using:Glance.App.Controls"
     xmlns:viewModels="using:Glance.App.ViewModels"
     Title="Glance">
-    <Grid Padding="16" RowSpacing="12">
+    <!--  Windows 11 shows the blurred desktop tint behind the window. Windows 10 keeps a plain background.  -->
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="24" />
         </Grid.RowDefinitions>
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <SplitButton Command="{x:Bind ViewModel.OpenCommand}" Content="Open database…">
-                <SplitButton.Flyout>
-                    <MenuFlyout x:Name="RecentMenu" />
-                </SplitButton.Flyout>
-            </SplitButton>
-            <Button Command="{x:Bind ViewModel.ExportSchemaCommand}" Content="Export schema…" />
-            <Button Content="History" IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}">
-                <Button.Flyout>
-                    <Flyout x:Name="HistoryFlyout">
-                        <StackPanel Width="520" Spacing="8">
-                            <TextBox PlaceholderText="Search the SQL" Text="{x:Bind ViewModel.HistorySearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                            <ListView
-                                x:Name="HistoryList"
-                                MaxHeight="480"
-                                IsItemClickEnabled="True"
-                                ItemsSource="{x:Bind ViewModel.HistoryItems}"
-                                SelectionMode="None">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="viewModels:HistoryItem">
-                                        <StackPanel Padding="0,6">
-                                            <TextBlock
-                                                FontFamily="Cascadia Mono, Consolas"
-                                                MaxLines="2"
-                                                Text="{x:Bind Sql}"
-                                                TextTrimming="CharacterEllipsis"
-                                                TextWrapping="Wrap" />
-                                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                        </StackPanel>
-                    </Flyout>
-                </Button.Flyout>
-            </Button>
-        </StackPanel>
+        <!--  The toolbar is in the title bar. The TitleBar control lets the user click its content and drag the rest.  -->
+        <TitleBar x:Name="AppTitleBar" Title="Glance">
+            <TitleBar.Content>
+                <CommandBar DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed">
+                    <AppBarElementContainer VerticalAlignment="Center">
+                        <SplitButton
+                            Padding="8,4"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Command="{x:Bind ViewModel.OpenCommand}"
+                            ToolTipService.ToolTip="Open a database (Ctrl+O)">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="16" Glyph="&#xE8E5;" />
+                                <TextBlock Text="Open database" />
+                            </StackPanel>
+                            <SplitButton.Flyout>
+                                <MenuFlyout x:Name="RecentMenu" />
+                            </SplitButton.Flyout>
+                        </SplitButton>
+                    </AppBarElementContainer>
+                    <AppBarButton Command="{x:Bind ViewModel.ExportSchemaCommand}" Label="Export schema">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xEDE1;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton
+                        x:Name="HistoryButton"
+                        IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}"
+                        Label="History"
+                        ToolTipService.ToolTip="Show the query history (Ctrl+H)">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE81C;" />
+                        </AppBarButton.Icon>
+                        <AppBarButton.Flyout>
+                            <Flyout x:Name="HistoryFlyout">
+                                <StackPanel Width="520" Spacing="8">
+                                    <TextBox PlaceholderText="Search the SQL" Text="{x:Bind ViewModel.HistorySearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <ListView
+                                        x:Name="HistoryList"
+                                        MaxHeight="480"
+                                        IsItemClickEnabled="True"
+                                        ItemsSource="{x:Bind ViewModel.HistoryItems}"
+                                        SelectionMode="None">
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate x:DataType="viewModels:HistoryItem">
+                                                <StackPanel Padding="0,6">
+                                                    <TextBlock
+                                                        FontFamily="Cascadia Mono, Consolas"
+                                                        MaxLines="2"
+                                                        Text="{x:Bind Sql}"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                </StackPanel>
+                            </Flyout>
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
+                </CommandBar>
+            </TitleBar.Content>
+        </TitleBar>
 
-        <Grid Grid.Row="1" ColumnSpacing="12">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320" />
+                <ColumnDefinition x:Name="TreeColumn" Width="320" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <TreeView x:Name="SchemaTree" ItemsSource="{x:Bind ViewModel.SchemaNodes}">
-                <TreeView.ItemTemplate>
-                    <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
-                        <TreeViewItem
-                            ToolTipService.ToolTip="{x:Bind ToolTip}"
-                            HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
-                            IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
-                            ItemsSource="{x:Bind Children}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <!--  The color of a database root node. Other nodes have no database, so the bar stays collapsed.  -->
-                                <Border
-                                    Width="4"
-                                    Background="{x:Bind controls:ConnectionColors.ToBrush(Database.Color), Mode=OneWay}"
-                                    CornerRadius="2"
-                                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
-                                <TextBlock Text="{x:Bind Text}" />
-                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
-                            </StackPanel>
-                        </TreeViewItem>
-                    </DataTemplate>
-                </TreeView.ItemTemplate>
-            </TreeView>
+            <Grid Padding="12,0,4,12" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Databases" />
+                <TextBox
+                    Grid.Row="1"
+                    PlaceholderText="Search tables and views"
+                    Text="{x:Bind ViewModel.TreeSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <TreeView
+                    x:Name="SchemaTree"
+                    Grid.Row="2"
+                    ItemsSource="{x:Bind ViewModel.SchemaNodes}">
+                    <TreeView.ItemTemplate>
+                        <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
+                            <TreeViewItem
+                                ToolTipService.ToolTip="{x:Bind ToolTip}"
+                                HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
+                                IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                                ItemsSource="{x:Bind Children}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <!--  The color of a database root node. Other nodes have no database, so the bar stays collapsed.  -->
+                                    <Border
+                                        Width="4"
+                                        Background="{x:Bind controls:ConnectionColors.ToBrush(Database.Color), Mode=OneWay}"
+                                        CornerRadius="2"
+                                        Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
+                                    <TextBlock Text="{x:Bind Text}" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail, Mode=OneWay}" />
+                                </StackPanel>
+                            </TreeViewItem>
+                        </DataTemplate>
+                    </TreeView.ItemTemplate>
+                </TreeView>
+            </Grid>
+
+            <!--  Drag it to change the width of the tree pane.  -->
+            <controls:ResizeGrip x:Name="TreeGrip" Grid.Column="1" />
 
             <!--  The default TabView style sets VerticalAlignment to Top, and then the results get only their minimum height.  -->
             <TabView
                 x:Name="QueryTabs"
-                Grid.Column="1"
+                Grid.Column="2"
                 VerticalAlignment="Stretch"
                 Visibility="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" />
         </Grid>
 
-        <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.Status, Mode=OneWay}" />
+        <Grid
+            Grid.Row="2"
+            Padding="12,0"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+
+            <!--  The database of the selected tab, with its color.  -->
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="6">
+                <Border
+                    Width="10"
+                    Height="10"
+                    Background="{x:Bind controls:ConnectionColors.ToBrush(ViewModel.SelectedTab.Database.Color), Mode=OneWay}"
+                    CornerRadius="5"
+                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(ViewModel.SelectedTab.Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
+                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTab.Database.Profile.Name, Mode=OneWay, FallbackValue=''}" />
+            </StackPanel>
+
+            <TextBlock
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="Transaction open"
+                Visibility="{x:Bind ViewModel.SelectedTab.IsTransactionOpen, Mode=OneWay, FallbackValue=Collapsed}" />
+        </Grid>
     </Grid>
 </Window>
