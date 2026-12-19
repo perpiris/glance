@@ -10,6 +10,9 @@
     <UseWinUI>true</UseWinUI>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <!-- A self-contained Windows App SDK app needs a real platform. Without this line,
+         "dotnet build" and "dotnet run" on this project build AnyCPU and fail. -->
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
 
     <!-- Unpackaged and self-contained, see docs/adr/0000-solution-structure-and-stack.md -->
     <WindowsPackageType>None</WindowsPackageType>

@@ -75,7 +75,7 @@ Not chosen now:
 
 - Development is in Rider. The WinUI build tools (XAML compiler, Windows API projections) come from NuGet, so `dotnet build` and Rider can build the app.
 - Visual Studio is optional. Use it as a fallback for WinUI build problems, for the XAML Live Visual Tree, and later for MSIX packaging.
-- **VERIFIED:** `dotnet build` builds `Glance.App` (WinUI 3) on this machine with no Visual Studio step. `Glance.slnx` maps the solution platform `Any CPU` to `x64` for `Glance.App`, because a self-contained Windows App SDK app needs a real platform.
+- **VERIFIED:** `dotnet build` builds `Glance.App` (WinUI 3) on this machine with no Visual Studio step, and `Glance.exe` starts and shows its window. A self-contained Windows App SDK app needs a real platform, so `Glance.App.csproj` changes `AnyCPU` to `x64`, and `Glance.slnx` maps the solution platform `Any CPU` to `x64`. For ARM64, build with `-p:Platform=ARM64`.
 
 ## Branch rules and CI
 
