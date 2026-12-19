@@ -7,7 +7,7 @@ A fast, native database client for developers. Glance also gives coding agents s
 
 Windows first (.NET 10 + WinUI 3). macOS later.
 
-**Status:** Milestone 1 (run queries on SQLite) is done. Next: milestone 2 (MCP server and audit log). See [docs/plan.md](docs/plan.md).
+**Status:** Milestone 1 (run queries on SQLite) is done. Next: milestone 2 (schema tree and export). See [docs/plan.md](docs/plan.md).
 
 ## Requirements
 
