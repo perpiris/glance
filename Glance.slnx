@@ -5,6 +5,10 @@
     <File Path=".gitignore" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+  </Folder>
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/build.yml" />
   </Folder>
   <Folder Name="/docs/">
     <File Path="docs/brief.md" />
