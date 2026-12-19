@@ -1,0 +1,92 @@
+using Glance.Core.Providers;
+using Glance.Core.Settings;
+
+using Xunit;
+
+namespace Glance.Core.Tests.Settings;
+
+public sealed class ConnectionStoreTests : IAppPaths, IDisposable
+{
+    private readonly ConnectionStore _store;
+
+    public ConnectionStoreTests()
+    {
+        // The folder does not exist yet: the store must create it.
+        DataFolder = Path.Combine(Path.GetTempPath(), $"glance-tests-{Guid.NewGuid():N}");
+        _store = new ConnectionStore(this);
+    }
+
+    public string DataFolder { get; }
+
+    private string FilePath => Path.Combine(DataFolder, "connections.json");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(DataFolder))
+        {
+            Directory.Delete(DataFolder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GetRecentAsyncIsEmptyWithoutAFile()
+    {
+        Assert.Empty(await _store.GetRecentAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AddRecentAsyncPutsTheNewestFirstAndReplacesTheSameFile()
+    {
+        await _store.AddRecentAsync(Sqlite("a.db"), TestContext.Current.CancellationToken);
+        await _store.AddRecentAsync(Sqlite("b.db"), TestContext.Current.CancellationToken);
+        await _store.AddRecentAsync(Sqlite("a.db"), TestContext.Current.CancellationToken);
+
+        IReadOnlyList<ConnectionProfile> recent = await new ConnectionStore(this).GetRecentAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["a.db", "b.db"], recent.Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task AddRecentAsyncKeepsOnlyTheNewestEntries()
+    {
+        for (int i = 0; i < ConnectionStore.MaxRecent + 2; i++)
+        {
+            await _store.AddRecentAsync(Sqlite($"{i}.db"), TestContext.Current.CancellationToken);
+        }
+
+        IReadOnlyList<ConnectionProfile> recent = await _store.GetRecentAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(ConnectionStore.MaxRecent, recent.Count);
+        Assert.Equal("11.db", recent[0].Name);
+        Assert.Equal("2.db", recent[^1].Name);
+    }
+
+    [Fact]
+    public async Task AFileThatIsNotValidReadsAsEmptyAndTheNextAddReplacesIt()
+    {
+        Directory.CreateDirectory(DataFolder);
+        await File.WriteAllTextAsync(FilePath, "{ not json", TestContext.Current.CancellationToken);
+
+        Assert.Empty(await _store.GetRecentAsync(TestContext.Current.CancellationToken));
+
+        await _store.AddRecentAsync(Sqlite("a.db"), TestContext.Current.CancellationToken);
+        Assert.Single(await _store.GetRecentAsync(TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(FilePath + ".tmp"));
+    }
+
+    [Fact]
+    public async Task TheFileIsReadableJson()
+    {
+        await _store.AddRecentAsync(Sqlite("a.db"), TestContext.Current.CancellationToken);
+
+        string json = await File.ReadAllTextAsync(FilePath, TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"recent\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"providerId\": \"sqlite\"", json, StringComparison.Ordinal);
+    }
+
+    private ConnectionProfile Sqlite(string fileName)
+    {
+        return new ConnectionProfile(fileName, "sqlite", Path.Combine(DataFolder, fileName));
+    }
+}

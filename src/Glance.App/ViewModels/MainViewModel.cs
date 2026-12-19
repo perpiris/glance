@@ -6,32 +6,42 @@ using Glance.Core.Export;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Schema;
+using Glance.Core.Settings;
 
 namespace Glance.App.ViewModels;
 
 public sealed class MainViewModel : ObservableObject
 {
     private readonly IDatabaseProvider _provider;
+    private readonly ConnectionStore _connectionStore;
     private readonly Func<Task<string?>> _pickDatabaseFile;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
     private DbConnection? _connection;
     private string _databaseName = "";
     private TimeSpan _duration;
     private SchemaObject? _tableToOpen;
+    private ConnectionProfile? _profileToOpen;
     private string? _resultTableName;
 
     /// <param name="provider">The provider that opens the database file.</param>
+    /// <param name="connectionStore">Keeps the recent connections.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
     /// <param name="pickSaveFile">
     /// Asks the user where to save a file. Gets a suggested file name without an extension, and the file types.
     /// Returns <see langword="null"/> if the user cancels.
     /// </param>
-    public MainViewModel(IDatabaseProvider provider, Func<Task<string?>> pickDatabaseFile, Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile)
+    public MainViewModel(
+        IDatabaseProvider provider,
+        ConnectionStore connectionStore,
+        Func<Task<string?>> pickDatabaseFile,
+        Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(connectionStore);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
         _provider = provider;
+        _connectionStore = connectionStore;
         _pickDatabaseFile = pickDatabaseFile;
         _pickSaveFile = pickSaveFile;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
@@ -40,7 +50,15 @@ public sealed class MainViewModel : ObservableObject
         ExportDataCommand = new AsyncRelayCommand(ExportDataAsync, () => Run is { ResultSets.Count: > 0 });
     }
 
+    /// <summary>
+    /// Asks the user for a database file and opens it.
+    /// </summary>
     public AsyncRelayCommand OpenCommand { get; }
+
+    /// <summary>
+    /// The recently opened databases, newest first.
+    /// </summary>
+    public ObservableCollection<ConnectionProfile> RecentConnections { get; } = [];
 
     /// <summary>
     /// Runs <see cref="SelectedSql"/> if it is not empty, else <see cref="Sql"/>.
@@ -97,17 +115,54 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref field, value);
     } = "Open a SQLite database file.";
 
-    private async Task OpenAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads the recent connections. Call it 1 time at startup.
+    /// </summary>
+    public async Task LoadRecentAsync()
     {
-        string? path = await _pickDatabaseFile();
-        if (path is null)
+        try
+        {
+            ShowRecent(await _connectionStore.GetRecentAsync(CancellationToken.None));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot read the recent connections: {exception.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Opens a recent connection. Does nothing while a database opens.
+    /// </summary>
+    public async Task OpenRecentAsync(ConnectionProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (!OpenCommand.CanExecute(null))
         {
             return;
         }
 
+        // OpenAsync uses this profile 1 time, in place of the file picker.
+        _profileToOpen = profile;
+        await OpenCommand.ExecuteAsync();
+    }
+
+    private async Task OpenAsync(CancellationToken cancellationToken)
+    {
+        ConnectionProfile? profile = _profileToOpen;
+        _profileToOpen = null;
+        if (profile is null)
+        {
+            string? path = await _pickDatabaseFile();
+            if (path is null)
+            {
+                return;
+            }
+
+            profile = new ConnectionProfile(Path.GetFileName(path), _provider.Id, path);
+        }
+
         await CloseAsync();
 
-        ConnectionProfile profile = new(Path.GetFileName(path), _provider.Id, path);
         // The user has full read and write access. Only agents get read-only connections.
         DbConnection connection = _provider.CreateConnection(profile, isReadOnly: false);
         int objectCount;
@@ -128,6 +183,31 @@ public sealed class MainViewModel : ObservableObject
         RunCommand.NotifyCanExecuteChanged();
         ExportSchemaCommand.NotifyCanExecuteChanged();
         Status = $"{_databaseName}: {objectCount} tables and views";
+        await AddRecentAsync(profile);
+    }
+
+    /// <summary>
+    /// Puts the open database first in the recent list. A failure here does not stop the user, so it only shows in the status line.
+    /// </summary>
+    private async Task AddRecentAsync(ConnectionProfile profile)
+    {
+        try
+        {
+            ShowRecent(await _connectionStore.AddRecentAsync(profile, CancellationToken.None));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status += $" · Cannot save the recent connections: {exception.Message}";
+        }
+    }
+
+    private void ShowRecent(IReadOnlyList<ConnectionProfile> recent)
+    {
+        RecentConnections.Clear();
+        foreach (ConnectionProfile profile in recent)
+        {
+            RecentConnections.Add(profile);
+        }
     }
 
     /// <summary>

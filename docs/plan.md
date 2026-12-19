@@ -153,7 +153,7 @@ Rules:
 - [x] "Open table" with paging
 - [x] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
 - [x] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
-- [ ] Recent files / connections
+- [x] Recent files / connections
 - [ ] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
 
 ### Milestone 3: Editor and safety
