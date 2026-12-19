@@ -130,7 +130,7 @@ Rules:
 - [x] Create solution and projects per the layout above
 - [x] Unpackaged, self-contained "hello world" WinUI app runs, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
 - [x] Hand-written MVVM base classes (`ObservableObject`, `RelayCommand`, `AsyncRelayCommand`) with tests, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
-- [ ] System.Text.Json source generation (moved to milestone 2, with the first JSON config)
+- [x] System.Text.Json source generation (done in milestone 2, with the JSON schema export)
 - [x] Strict build: `Directory.Build.props` and `.editorconfig` enforced in build, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
 - [x] Sample SQLite database: `samples/chinook.db`
 - [x] Git repo, `.gitignore`, README
@@ -151,7 +151,7 @@ Rules:
 ### Milestone 2: Schema tree + export
 - [x] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
 - [x] "Open table" with paging
-- [ ] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
+- [x] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
 - [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
 - [ ] Recent files / connections
 - [ ] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))

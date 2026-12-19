@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Data.Common;
 using System.Diagnostics;
 
+using Glance.Core.Export;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Schema;
@@ -12,6 +13,7 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly IDatabaseProvider _provider;
     private readonly Func<Task<string?>> _pickDatabaseFile;
+    private readonly Func<string, Task<string?>> _pickExportFile;
     private DbConnection? _connection;
     private string _databaseName = "";
     private TimeSpan _duration;
@@ -19,14 +21,21 @@ public sealed class MainViewModel : ObservableObject
 
     /// <param name="provider">The provider that opens the database file.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
-    public MainViewModel(IDatabaseProvider provider, Func<Task<string?>> pickDatabaseFile)
+    /// <param name="pickExportFile">
+    /// Asks the user where to save a schema export. Gets a suggested file name without an extension.
+    /// Returns <see langword="null"/> if the user cancels.
+    /// </param>
+    public MainViewModel(IDatabaseProvider provider, Func<Task<string?>> pickDatabaseFile, Func<string, Task<string?>> pickExportFile)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
+        ArgumentNullException.ThrowIfNull(pickExportFile);
         _provider = provider;
         _pickDatabaseFile = pickDatabaseFile;
+        _pickExportFile = pickExportFile;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
         RunCommand = new AsyncRelayCommand(RunAsync, () => _connection is not null);
+        ExportSchemaCommand = new AsyncRelayCommand(ExportSchemaAsync, () => _connection is not null);
     }
 
     public AsyncRelayCommand OpenCommand { get; }
@@ -35,6 +44,11 @@ public sealed class MainViewModel : ObservableObject
     /// Runs <see cref="SelectedSql"/> if it is not empty, else <see cref="Sql"/>.
     /// </summary>
     public AsyncRelayCommand RunCommand { get; }
+
+    /// <summary>
+    /// Saves the schema as SQL, Markdown or JSON. The file extension that the user picks selects the format.
+    /// </summary>
+    public AsyncRelayCommand ExportSchemaCommand { get; }
 
     /// <summary>
     /// The root nodes of the schema tree of the open database.
@@ -99,6 +113,7 @@ public sealed class MainViewModel : ObservableObject
         _connection = connection;
         _databaseName = profile.Name;
         RunCommand.NotifyCanExecuteChanged();
+        ExportSchemaCommand.NotifyCanExecuteChanged();
         Status = $"{_databaseName}: {objectCount} tables and views";
     }
 
@@ -117,6 +132,37 @@ public sealed class MainViewModel : ObservableObject
         // RunAsync uses this text 1 time. The run goes through RunCommand, so Cancel works for it too.
         _openTableSql = $"SELECT * FROM {_provider.QuoteIdentifier(schemaObject.Name)}";
         await RunCommand.ExecuteAsync();
+    }
+
+    private async Task ExportSchemaAsync(CancellationToken cancellationToken)
+    {
+        if (_connection is null)
+        {
+            return;
+        }
+
+        string? path = await _pickExportFile($"{Path.GetFileNameWithoutExtension(_databaseName)}-schema");
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(_provider, _connection, cancellationToken);
+            string text = Path.GetExtension(path).ToUpperInvariant() switch
+            {
+                ".MD" => SchemaExport.ToMarkdown(_databaseName, objects),
+                ".JSON" => SchemaExport.ToJson(_databaseName, objects),
+                _ => SchemaExport.ToSql(_databaseName, objects),
+            };
+            await File.WriteAllTextAsync(path, text, cancellationToken);
+            Status = $"Exported {objects.Count} tables and views to {path}";
+        }
+        catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
+        {
+            Status = $"Error: {exception.Message}";
+        }
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -244,6 +290,7 @@ public sealed class MainViewModel : ObservableObject
             await _connection.DisposeAsync();
             _connection = null;
             RunCommand.NotifyCanExecuteChanged();
+            ExportSchemaCommand.NotifyCanExecuteChanged();
         }
 
         SchemaNodes.Clear();

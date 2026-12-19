@@ -98,6 +98,32 @@ public sealed class SqliteProvider : IDatabaseProvider
                 await ReadTriggersAsync(connection, schemaObject.Name, cancellationToken));
     }
 
+    public async Task<string> GetDdlAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(schemaObject);
+
+        // SQLite keeps the original CREATE text of each object. The sql of an automatic index is NULL:
+        // its table's CREATE text makes it.
+        await using DbCommand command = CreateObjectCommand(
+            connection,
+            """
+            SELECT sql
+            FROM sqlite_master
+            WHERE tbl_name = $name AND sql IS NOT NULL
+            ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name COLLATE NOCASE
+            """,
+            schemaObject.Name);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<string> statements = [];
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            statements.Add($"{reader.GetString(0)};");
+        }
+
+        return string.Join(Environment.NewLine + Environment.NewLine, statements);
+    }
+
     // The Read*Async methods give the name to the pragma functions as a parameter, so a name is never put into the SQL text.
 
     private static async Task<IReadOnlyList<ColumnInfo>> ReadColumnsAsync(DbConnection connection, string name, CancellationToken cancellationToken)

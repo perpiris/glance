@@ -16,7 +16,7 @@ public sealed partial class MainWindow : Window
 {
     public MainWindow()
     {
-        ViewModel = new MainViewModel(new SqliteProvider(), PickDatabaseFileAsync);
+        ViewModel = new MainViewModel(new SqliteProvider(), PickDatabaseFileAsync, PickExportFileAsync);
         InitializeComponent();
 
         // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
@@ -41,6 +41,22 @@ public sealed partial class MainWindow : Window
         picker.FileTypeFilter.Add("*");
 
         PickFileResult? result = await picker.PickSingleFileAsync();
+        return result?.Path;
+    }
+
+    private async Task<string?> PickExportFileAsync(string suggestedName)
+    {
+        FileSavePicker picker = new(AppWindow.Id)
+        {
+            SuggestedFileName = suggestedName,
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+        };
+        // The first choice is the default. The extension selects the format of the export.
+        picker.FileTypeChoices.Add("SQL script", [".sql"]);
+        picker.FileTypeChoices.Add("Markdown", [".md"]);
+        picker.FileTypeChoices.Add("JSON", [".json"]);
+
+        PickFileResult? result = await picker.PickSaveFileAsync();
         return result?.Path;
     }
 

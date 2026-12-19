@@ -47,4 +47,9 @@ public interface IDatabaseProvider
     /// Reads the columns, foreign keys, indexes and triggers of 1 table or view.
     /// </summary>
     Task<ObjectDetails> GetObjectDetailsAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns the SQL that creates a table or view, then its indexes and triggers. Each statement ends with <c>;</c>.
+    /// </summary>
+    Task<string> GetDdlAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
 }
