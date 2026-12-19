@@ -13,8 +13,17 @@ Glance has its own grid control, `Glance.App/Controls/ResultsGrid`:
 - An `ItemsRepeater` with a `StackLayout` shows the rows. It creates UI elements only for the visible rows.
 - A custom `IElementFactory` creates 1 horizontal panel of `TextBlock` cells for each row and recycles the panels.
 - The header and the rows are in 1 horizontal `ScrollViewer`, so they scroll together. The rows have their own vertical `ScrollViewer`.
-- Rows load page by page (500 rows). When a row near the end gets a UI element, the grid asks `QueryResultViewModel` for the next page. `QueryResultReader` in Core keeps the `DbDataReader` open between pages.
-- First version: all columns are 180 pixels wide, and the grid is read-only.
+- Rows load page by page (500 rows). When a row near the end gets a UI element, the grid asks `ResultSetViewModel` for the next page. `QueryResultReader` in Core keeps the `DbDataReader` open between pages.
+- The grid is read-only. Columns start at 180 pixels wide.
+- 1 `ScrollViewer` scrolls the rows in both directions, so the vertical scroll bar is always at the right edge. The header is in a second `ScrollViewer` that follows the horizontal offset of the rows.
+
+Interaction, as in SSMS and Excel:
+
+- Drag the right edge of a column header to change the width (at least 40 pixels). The widths stay until the next run.
+- A column of row numbers stays at the left edge. A `TranslateTransform` moves it back by the horizontal offset.
+- The selection is 1 rectangle from an anchor cell to the current cell (`GridSelection` in Core). Click selects a cell, Shift+click extends, a click on a row number selects the row, and Ctrl+A selects all loaded rows.
+- The arrow keys, Page Up, Page Down, Home and End move the current cell, with Ctrl for the first or last loaded row. Shift extends the selection. The grid scrolls the current cell into view, and the next page loads near the end.
+- Ctrl+C copies the selection as tab-separated text (`TabularText` in Core), so a paste into Excel gives 1 value for each cell. Ctrl+Shift+C adds the column names. Values use the regional format, as the grid shows them, and `NULL` is an empty cell.
 
 Several statements in 1 run, as in SSMS:
 
@@ -26,8 +35,8 @@ Several statements in 1 run, as in SSMS:
 ## Consequences
 
 - No new package, and no reflection-based binding, so the grid stays AOT-friendly.
-- Column resizing, cell selection, copy and keyboard navigation are our work, in later steps.
-- The vertical scroll bar is at the right edge of the rows, so with many columns it is out of view until you scroll right.
+- Column resizing, selection, copy and keyboard navigation are our own code. The selection and copy logic is in Core, with tests.
+- Ctrl+click for several separate ranges is not supported.
 - While a result is open, its reader keeps a read lock on the database.
 - A large result that is not the last in a run is read completely into memory, as in SSMS.
 
