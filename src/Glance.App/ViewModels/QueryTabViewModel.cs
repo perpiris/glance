@@ -19,6 +19,9 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
     private readonly string _dataSource;
     private readonly QueryHistory _history;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
+    private readonly Func<string, Task<TransactionChoice>> _askToEndTransaction;
+    private DbTransaction? _transaction;
+    private bool _hasSchemaChangeInTransaction;
     private TimeSpan _duration;
     private SchemaObject? _tableToOpen;
     private string? _resultTableName;
@@ -30,6 +33,9 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
     /// <param name="dataSource">The database, for the history.</param>
     /// <param name="history">Gets each run.</param>
     /// <param name="pickSaveFile">Asks the user where to save an export. See <see cref="MainViewModel"/>.</param>
+    /// <param name="askToEndTransaction">
+    /// Asks the user to commit or roll back the open transaction of the tab. Gets the tab header.
+    /// </param>
     public QueryTabViewModel(
         string header,
         string sql,
@@ -37,12 +43,14 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         DbConnection connection,
         string dataSource,
         QueryHistory history,
-        Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile)
+        Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile,
+        Func<string, Task<TransactionChoice>> askToEndTransaction)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
+        ArgumentNullException.ThrowIfNull(askToEndTransaction);
         Header = header;
         Sql = sql;
         _provider = provider;
@@ -50,8 +58,11 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         _dataSource = dataSource;
         _history = history;
         _pickSaveFile = pickSaveFile;
+        _askToEndTransaction = askToEndTransaction;
         RunCommand = new AsyncRelayCommand(RunAsync);
         ExportDataCommand = new AsyncRelayCommand(ExportDataAsync, () => Run is { ResultSets.Count: > 0 });
+        CommitCommand = new AsyncRelayCommand(_ => EndTransactionAsync(commit: true), () => IsTransactionOpen);
+        RollbackCommand = new AsyncRelayCommand(_ => EndTransactionAsync(commit: false), () => IsTransactionOpen);
     }
 
     /// <summary>
@@ -70,6 +81,29 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
     /// Saves all rows of the last result set as CSV, JSON or INSERT statements. The file extension selects the format.
     /// </summary>
     public AsyncRelayCommand ExportDataCommand { get; }
+
+    public AsyncRelayCommand CommitCommand { get; }
+
+    public AsyncRelayCommand RollbackCommand { get; }
+
+    /// <summary>
+    /// In manual-commit mode, the first run starts a transaction, and the changes stay until <see cref="CommitCommand"/>
+    /// or <see cref="RollbackCommand"/>. Else each run commits at once.
+    /// </summary>
+    public bool IsManualCommit { get; private set; }
+
+    public bool IsTransactionOpen
+    {
+        get;
+        private set
+        {
+            if (SetProperty(ref field, value))
+            {
+                CommitCommand.NotifyCanExecuteChanged();
+                RollbackCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
 
     /// <summary>
     /// The text of the editor.
@@ -119,10 +153,113 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         await RunCommand.ExecuteAsync();
     }
 
+    /// <summary>
+    /// Turns manual-commit mode on or off. To turn it off while a transaction is open, the user must commit or roll back.
+    /// </summary>
+    public async Task SetManualCommitAsync(bool isManualCommit)
+    {
+        if (!isManualCommit && !await TryEndTransactionAsync())
+        {
+            return;
+        }
+
+        IsManualCommit = isManualCommit;
+    }
+
+    /// <summary>
+    /// If a transaction is open, asks the user to commit or roll back.
+    /// </summary>
+    /// <returns><see langword="false"/> if the user cancels, or if the commit fails. The transaction then stays open.</returns>
+    public async Task<bool> TryEndTransactionAsync()
+    {
+        if (_transaction is null)
+        {
+            return true;
+        }
+
+        TransactionChoice choice = await _askToEndTransaction(Header);
+        return choice != TransactionChoice.Cancel && await EndTransactionAsync(choice == TransactionChoice.Commit);
+    }
+
+    /// <summary>
+    /// Closes the tab without a question: an open transaction rolls back.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         await CloseRunAsync();
+        if (_transaction is not null)
+        {
+            await _transaction.DisposeAsync();
+        }
+
         await _connection.DisposeAsync();
+    }
+
+    /// <returns><see langword="false"/> if the commit fails and the transaction stays open.</returns>
+    private async Task<bool> EndTransactionAsync(bool commit)
+    {
+        if (_transaction is null)
+        {
+            return true;
+        }
+
+        // A result that is not read to the end keeps its statement open, and SQLite cannot end the transaction then.
+        bool closedResult = Run is { ResultSets.Count: > 0 } run && !run.ResultSets[^1].IsComplete;
+        if (closedResult)
+        {
+            await CloseRunAsync();
+        }
+
+        try
+        {
+            if (commit)
+            {
+                await _transaction.CommitAsync();
+            }
+            else
+            {
+                await _transaction.RollbackAsync();
+            }
+
+            Status = commit ? "Committed." : "Rolled back.";
+        }
+        catch (DbException exception) when (commit && _provider.IsLockError(exception))
+        {
+            // The changes are not lost: the transaction stays open, and the user can commit again.
+            Status = "Cannot commit: another tab reads the database. Run a new query in that tab or close it, then commit again.";
+            return false;
+        }
+        catch (DbException exception)
+        {
+            // For example, the SQL text itself ended the transaction with COMMIT or ROLLBACK.
+            Status = $"Error: {exception.Message}";
+        }
+
+        if (closedResult)
+        {
+            Status += " The open result was closed first.";
+        }
+
+        await _transaction.DisposeAsync();
+        _transaction = null;
+        IsTransactionOpen = false;
+        if (_hasSchemaChangeInTransaction)
+        {
+            _hasSchemaChangeInTransaction = false;
+            SchemaChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The message of the database, with a hint for a lock.
+    /// </summary>
+    private string DescribeError(DbException exception)
+    {
+        return _provider.IsLockError(exception)
+            ? $"{exception.Message}. Another tab has a transaction or an open result. Commit or roll back in that tab, or run a new query there."
+            : exception.Message;
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -146,7 +283,13 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         string? error = null;
         try
         {
-            QueryRunViewModel run = await QueryRunViewModel.ExecuteAsync(_connection, batches, cancellationToken);
+            if (IsManualCommit && _transaction is null)
+            {
+                _transaction = await _connection.BeginTransactionAsync(cancellationToken);
+                IsTransactionOpen = true;
+            }
+
+            QueryRunViewModel run = await QueryRunViewModel.ExecuteAsync(_connection, _transaction, batches, cancellationToken);
             _duration = stopwatch.Elapsed;
             if (run.ResultSets.Count > 0)
             {
@@ -159,16 +302,24 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
             UpdateRunStatus();
 
             // A batch without rows can be DDL, for example CREATE TABLE. A reload collapses the tree,
-            // so a run where every batch returned rows does not ask for it.
+            // so a run where every batch returned rows does not ask for it. The schema connection sees
+            // the changes of a transaction only after the commit.
             if (run.ResultSets.Count != run.BatchCount)
             {
-                SchemaChanged?.Invoke(this, EventArgs.Empty);
+                if (_transaction is null)
+                {
+                    SchemaChanged?.Invoke(this, EventArgs.Empty);
+                }
+                else
+                {
+                    _hasSchemaChangeInTransaction = true;
+                }
             }
         }
         catch (DbException exception)
         {
             error = exception.Message;
-            Status = $"Error: {exception.Message}";
+            Status = $"Error: {DescribeError(exception)}";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -255,8 +406,8 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         if (Run.Error is not null)
         {
             parts.Add(Run.BatchCount > 1
-                ? $"Error in statement {Run.Error.BatchIndex + 1}: {Run.Error.Message}"
-                : $"Error: {Run.Error.Message}");
+                ? $"Error in statement {Run.Error.BatchIndex + 1}: {DescribeError(Run.Error.Exception)}"
+                : $"Error: {DescribeError(Run.Error.Exception)}");
         }
 
         if (Run.ResultSets.Count == 1)
@@ -275,6 +426,10 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         }
 
         parts.Add($"{_duration.TotalMilliseconds:N0} ms");
+        if (IsTransactionOpen)
+        {
+            parts.Add("Transaction open");
+        }
 
         string? loadError = Run.ResultSets.Count > 0 ? Run.ResultSets[^1].LoadError : null;
         if (loadError is not null)

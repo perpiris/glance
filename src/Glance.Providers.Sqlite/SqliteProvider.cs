@@ -14,6 +14,12 @@ public sealed class SqliteProvider : IDatabaseProvider
 {
     public string Id => "sqlite";
 
+    public bool IsLockError(DbException exception)
+    {
+        // SQLITE_BUSY: another connection holds the lock. SQLITE_LOCKED: a conflict on the same connection.
+        return exception is SqliteException { SqliteErrorCode: 5 or 6 };
+    }
+
     public DbConnection CreateConnection(ConnectionProfile profile, bool isReadOnly)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -23,6 +29,9 @@ public sealed class SqliteProvider : IDatabaseProvider
             DataSource = profile.DataSource,
             // ReadWrite and not ReadWriteCreate: a wrong path must fail, not create an empty database.
             Mode = isReadOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
+            // How long a command waits for a lock that another connection holds, for example another tab. The default is
+            // 30 seconds, and Microsoft.Data.Sqlite waits on the calling thread, so the app would not respond for that long.
+            DefaultTimeout = 5,
         };
         return new SqliteConnection(builder.ConnectionString);
     }

@@ -29,11 +29,16 @@ public sealed class QueryRunViewModel : IAsyncDisposable
     /// <summary>
     /// Runs the batches and loads the first page of the last result set.
     /// </summary>
-    public static async Task<QueryRunViewModel> ExecuteAsync(DbConnection connection, IReadOnlyList<string> batches, CancellationToken cancellationToken)
+    /// <param name="connection">The open connection.</param>
+    /// <param name="transaction">The open transaction of the connection, or <see langword="null"/> for none.</param>
+    /// <param name="batches">The SQL batches.</param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    public static async Task<QueryRunViewModel> ExecuteAsync(
+        DbConnection connection, DbTransaction? transaction, IReadOnlyList<string> batches, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(batches);
 
-        QueryRunResult run = await QueryRunner.RunAsync(connection, batches, cancellationToken);
+        QueryRunResult run = await QueryRunner.RunAsync(connection, transaction, batches, cancellationToken);
         try
         {
             List<ResultSetViewModel> resultSets = [.. run.Completed

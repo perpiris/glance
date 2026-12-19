@@ -30,9 +30,17 @@ public sealed partial class QueryTabView : UserControl
         Editor.SqlChanged += (_, _) => Tab.Sql = Editor.Text;
         Editor.SelectionChanged += (_, _) => Tab.SelectedSql = Editor.SelectedSql;
         Loaded += (_, _) => Editor.Focus(FocusState.Programmatic);
+        ManualCommitButton.Click += OnManualCommitClick;
     }
 
     public QueryTabViewModel Tab { get; }
+
+    private async void OnManualCommitClick(object sender, RoutedEventArgs e)
+    {
+        // The button changes its state on the click. If the user cancels the question, it goes back.
+        await Tab.SetManualCommitAsync(ManualCommitButton.IsChecked == true);
+        ManualCommitButton.IsChecked = Tab.IsManualCommit;
+    }
 
     private void OnEditorPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {

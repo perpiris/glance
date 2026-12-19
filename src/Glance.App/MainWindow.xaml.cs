@@ -8,6 +8,7 @@ using Glance.Core.Providers;
 using Glance.Core.Settings;
 using Glance.Providers.Sqlite;
 
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -23,7 +24,12 @@ public sealed partial class MainWindow : Window
     {
         AppPaths paths = new();
         ViewModel = new MainViewModel(
-            new SqliteProvider(), new ConnectionStore(paths), new QueryHistory(paths), PickDatabaseFileAsync, PickSaveFileAsync);
+            new SqliteProvider(),
+            new ConnectionStore(paths),
+            new QueryHistory(paths),
+            PickDatabaseFileAsync,
+            PickSaveFileAsync,
+            AskToEndTransactionAsync);
         InitializeComponent();
 
         // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
@@ -48,11 +54,49 @@ public sealed partial class MainWindow : Window
         // The tab items are made in code, so each tab keeps its editor and its results while another tab is selected.
         ViewModel.Tabs.CollectionChanged += OnTabsChanged;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        AppWindow.Closing += OnAppWindowClosing;
 
         _ = ViewModel.LoadRecentAsync();
     }
 
+    private bool _canClose;
+
     public MainViewModel ViewModel { get; }
+
+    private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_canClose || !ViewModel.HasOpenTransaction)
+        {
+            return;
+        }
+
+        // The question is asynchronous, so the window stays open first and closes again after the answer.
+        args.Cancel = true;
+        if (await ViewModel.CloseAsync())
+        {
+            _canClose = true;
+            Close();
+        }
+    }
+
+    private async Task<TransactionChoice> AskToEndTransactionAsync(string tabHeader)
+    {
+        ContentDialog dialog = new()
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = $"Commit the changes in {tabHeader}?",
+            Content = "The tab has a transaction that is not committed. Roll back undoes all of its changes.",
+            PrimaryButtonText = "Commit",
+            SecondaryButtonText = "Roll back",
+            CloseButtonText = "Cancel",
+        };
+        return await dialog.ShowAsync() switch
+        {
+            ContentDialogResult.Primary => TransactionChoice.Commit,
+            ContentDialogResult.Secondary => TransactionChoice.Rollback,
+            _ => TransactionChoice.Cancel,
+        };
+    }
 
     private void AddShortcut(VirtualKey key, Action action)
     {

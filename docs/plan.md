@@ -159,7 +159,7 @@ Rules:
 ### Milestone 3: Editor and safety
 - [x] Syntax-highlighting editor (see [ADR 0002](adr/0002-sql-editor.md))
 - [x] Multiple query tabs (1 connection each), query history
-- [ ] Optional manual-commit mode (Commit / Rollback)
+- [x] Optional manual-commit mode (Commit / Rollback), and a lock wait of 5 seconds
 - [ ] Color-coded connections (e.g. red for production)
 - [ ] Several open databases: 1 root node for each database in the schema tree, as the Object Explorer in SSMS. Each tab belongs to 1 database and shows its name. Opening a file that is already open selects it.
 

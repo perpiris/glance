@@ -18,6 +18,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly QueryHistory _history;
     private readonly Func<Task<string?>> _pickDatabaseFile;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
+    private readonly Func<string, Task<TransactionChoice>> _askToEndTransaction;
     private IReadOnlyList<HistoryEntry> _historyEntries = [];
 
     // This connection reads the schema. Each tab has its own connection for its runs.
@@ -34,23 +35,29 @@ public sealed class MainViewModel : ObservableObject
     /// Asks the user where to save a file. Gets a suggested file name without an extension, and the file types.
     /// Returns <see langword="null"/> if the user cancels.
     /// </param>
+    /// <param name="askToEndTransaction">
+    /// Asks the user to commit or roll back the open transaction of a tab. Gets the tab header.
+    /// </param>
     public MainViewModel(
         IDatabaseProvider provider,
         ConnectionStore connectionStore,
         QueryHistory history,
         Func<Task<string?>> pickDatabaseFile,
-        Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile)
+        Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile,
+        Func<string, Task<TransactionChoice>> askToEndTransaction)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(connectionStore);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
+        ArgumentNullException.ThrowIfNull(askToEndTransaction);
         _provider = provider;
         _connectionStore = connectionStore;
         _history = history;
         _pickDatabaseFile = pickDatabaseFile;
         _pickSaveFile = pickSaveFile;
+        _askToEndTransaction = askToEndTransaction;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
         ExportSchemaCommand = new AsyncRelayCommand(ExportSchemaAsync, () => _connection is not null);
     }
@@ -157,15 +164,27 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Closes a tab and its connection.
+    /// <see langword="true"/> if a tab has a transaction that is not committed.
     /// </summary>
-    public async Task CloseTabAsync(QueryTabViewModel tab)
+    public bool HasOpenTransaction => Tabs.Any(t => t.IsTransactionOpen);
+
+    /// <summary>
+    /// Closes a tab and its connection. If the tab has an open transaction, the user must commit or roll back first.
+    /// </summary>
+    /// <returns><see langword="false"/> if the tab stays open.</returns>
+    public async Task<bool> CloseTabAsync(QueryTabViewModel tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
         int index = Tabs.IndexOf(tab);
         if (index < 0)
         {
-            return;
+            return true;
+        }
+
+        if (!await tab.TryEndTransactionAsync())
+        {
+            SelectedTab = tab;
+            return false;
         }
 
         Tabs.RemoveAt(index);
@@ -176,6 +195,7 @@ public sealed class MainViewModel : ObservableObject
 
         tab.SchemaChanged -= OnSchemaChanged;
         await tab.DisposeAsync();
+        return true;
     }
 
     /// <summary>
@@ -255,7 +275,7 @@ public sealed class MainViewModel : ObservableObject
             return null;
         }
 
-        QueryTabViewModel tab = new(header, sql, _provider, connection, _profile.DataSource, _history, _pickSaveFile);
+        QueryTabViewModel tab = new(header, sql, _provider, connection, _profile.DataSource, _history, _pickSaveFile, _askToEndTransaction);
         tab.SchemaChanged += OnSchemaChanged;
         Tabs.Add(tab);
         SelectedTab = tab;
@@ -294,7 +314,10 @@ public sealed class MainViewModel : ObservableObject
             profile = new ConnectionProfile(Path.GetFileName(path), _provider.Id, path);
         }
 
-        await CloseAsync();
+        if (!await CloseAsync())
+        {
+            return;
+        }
 
         DbConnection connection = _provider.CreateConnection(profile, isReadOnly: false);
         int objectCount;
@@ -390,11 +413,18 @@ public sealed class MainViewModel : ObservableObject
         return schema.Objects.Count;
     }
 
-    private async Task CloseAsync()
+    /// <summary>
+    /// Closes all tabs and the database. Call it also before the window closes.
+    /// </summary>
+    /// <returns><see langword="false"/> if the user keeps a tab open, so the database stays open.</returns>
+    public async Task<bool> CloseAsync()
     {
         foreach (QueryTabViewModel tab in Tabs.ToList())
         {
-            await CloseTabAsync(tab);
+            if (!await CloseTabAsync(tab))
+            {
+                return false;
+            }
         }
 
         _lastQueryNumber = 0;
@@ -408,5 +438,6 @@ public sealed class MainViewModel : ObservableObject
         }
 
         SchemaNodes.Clear();
+        return true;
     }
 }

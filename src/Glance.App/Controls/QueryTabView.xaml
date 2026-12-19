@@ -19,6 +19,10 @@
                 ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)" />
             <Button Command="{x:Bind Tab.RunCommand.CancelCommand}" Content="Cancel" />
             <Button Command="{x:Bind Tab.ExportDataCommand}" Content="Export data…" />
+            <AppBarSeparator />
+            <ToggleButton x:Name="ManualCommitButton" Content="Manual commit" ToolTipService.ToolTip="Keep the changes of the runs in a transaction until Commit or Roll back" />
+            <Button Command="{x:Bind Tab.CommitCommand}" Content="Commit" />
+            <Button Command="{x:Bind Tab.RollbackCommand}" Content="Roll back" />
         </StackPanel>
 
         <controls:SqlEditor

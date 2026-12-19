@@ -37,7 +37,17 @@ public sealed class QueryResultReader : IAsyncDisposable
     /// </summary>
     public int RecordsAffected => _reader.RecordsAffected;
 
-    public static async Task<QueryResultReader> ExecuteAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
+    public static Task<QueryResultReader> ExecuteAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
+    {
+        return ExecuteAsync(connection, null, sql, cancellationToken);
+    }
+
+    /// <param name="connection">The open connection.</param>
+    /// <param name="transaction">The open transaction of the connection, or <see langword="null"/> for none.</param>
+    /// <param name="sql">The SQL text.</param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    public static async Task<QueryResultReader> ExecuteAsync(
+        DbConnection connection, DbTransaction? transaction, string sql, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
@@ -46,6 +56,7 @@ public sealed class QueryResultReader : IAsyncDisposable
         try
         {
             command.CommandText = sql;
+            command.Transaction = transaction;
             DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
             ResultColumn[] columns = new ResultColumn[reader.FieldCount];
             for (int i = 0; i < columns.Length; i++)
