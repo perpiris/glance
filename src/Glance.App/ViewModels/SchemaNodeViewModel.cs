@@ -50,6 +50,16 @@ public sealed class SchemaNodeViewModel : ObservableObject
     /// </summary>
     public SchemaObject? SchemaObject { get; init; }
 
+    /// <summary>
+    /// The database of a root node, or <see langword="null"/> for all other nodes.
+    /// </summary>
+    public DatabaseViewModel? Database { get; init; }
+
+    /// <summary>
+    /// The text of the tooltip, or <see langword="null"/> for none.
+    /// </summary>
+    public string? ToolTip { get; init; }
+
     public bool IsExpanded { get; set; }
 
     /// <summary>

@@ -60,6 +60,7 @@
                 <TreeView.ItemTemplate>
                     <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
                         <TreeViewItem
+                            ToolTipService.ToolTip="{x:Bind ToolTip}"
                             HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
                             IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                             ItemsSource="{x:Bind Children}">

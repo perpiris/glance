@@ -16,7 +16,6 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly IDatabaseProvider _provider;
     private readonly DbConnection _connection;
-    private readonly string _dataSource;
     private readonly QueryHistory _history;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
     private readonly Func<string, Task<TransactionChoice>> _askToEndTransaction;
@@ -26,36 +25,37 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
     private SchemaObject? _tableToOpen;
     private string? _resultTableName;
 
-    /// <param name="header">The text of the tab.</param>
+    /// <param name="name">The name of the tab, for example "Query 2".</param>
     /// <param name="sql">The first text of the editor.</param>
+    /// <param name="database">The database of the tab.</param>
     /// <param name="provider">The provider of the database.</param>
-    /// <param name="connection">An open connection that only this tab uses. The tab disposes it.</param>
-    /// <param name="dataSource">The database, for the history.</param>
+    /// <param name="connection">An open connection to the database that only this tab uses. The tab disposes it.</param>
     /// <param name="history">Gets each run.</param>
     /// <param name="pickSaveFile">Asks the user where to save an export. See <see cref="MainViewModel"/>.</param>
     /// <param name="askToEndTransaction">
     /// Asks the user to commit or roll back the open transaction of the tab. Gets the tab header.
     /// </param>
     public QueryTabViewModel(
-        string header,
+        string name,
         string sql,
+        DatabaseViewModel database,
         IDatabaseProvider provider,
         DbConnection connection,
-        string dataSource,
         QueryHistory history,
         Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile,
         Func<string, Task<TransactionChoice>> askToEndTransaction)
     {
+        ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
         ArgumentNullException.ThrowIfNull(askToEndTransaction);
-        Header = header;
+        Name = name;
+        Database = database;
         Sql = sql;
         _provider = provider;
         _connection = connection;
-        _dataSource = dataSource;
         _history = history;
         _pickSaveFile = pickSaveFile;
         _askToEndTransaction = askToEndTransaction;
@@ -70,7 +70,17 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public event EventHandler? SchemaChanged;
 
-    public string Header { get; }
+    /// <summary>
+    /// The name of the tab, for example "Query 2".
+    /// </summary>
+    public string Name { get; }
+
+    public DatabaseViewModel Database { get; }
+
+    /// <summary>
+    /// The text of the tab: the name and the database.
+    /// </summary>
+    public string Header => $"{Name} · {Database.Profile.Name}";
 
     /// <summary>
     /// Runs <see cref="SelectedSql"/> if it is not empty, else <see cref="Sql"/>.
@@ -327,7 +337,7 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
             Status = "Cancelled.";
         }
 
-        await AddHistoryAsync(new HistoryEntry(started, _dataSource, sql, (long)stopwatch.Elapsed.TotalMilliseconds, error));
+        await AddHistoryAsync(new HistoryEntry(started, Database.Profile.DataSource, sql, (long)stopwatch.Elapsed.TotalMilliseconds, error));
     }
 
     /// <summary>

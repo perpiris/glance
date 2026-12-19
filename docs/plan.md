@@ -161,7 +161,7 @@ Rules:
 - [x] Multiple query tabs (1 connection each), query history
 - [x] Optional manual-commit mode (Commit / Rollback), and a lock wait of 5 seconds
 - [ ] Color-coded connections (e.g. red for production)
-- [ ] Several open databases: 1 root node for each database in the schema tree, as the Object Explorer in SSMS. Each tab belongs to 1 database and shows its name. Opening a file that is already open selects it.
+- [x] Several open databases: 1 root node for each database in the schema tree, as the Object Explorer in SSMS. Each tab belongs to 1 database and shows its name. Opening a file that is already open selects its last tab.
 
 Dropped: a warning before `UPDATE` / `DELETE` without `WHERE`. A dialog for each such run gets clicked away. Manual-commit mode and color-coded connections protect better.
 
