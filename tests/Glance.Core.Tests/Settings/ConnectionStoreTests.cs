@@ -85,6 +85,47 @@ public sealed class ConnectionStoreTests : IAppPaths, IDisposable
         Assert.Contains("\"providerId\": \"sqlite\"", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task SetColorAsyncSavesAndReplacesTheColorAndNoneRemovesIt()
+    {
+        ConnectionProfile profile = Sqlite("a.db");
+        Assert.Equal(ConnectionColor.None, await _store.GetColorAsync(profile, TestContext.Current.CancellationToken));
+
+        await _store.SetColorAsync(profile, ConnectionColor.Red, TestContext.Current.CancellationToken);
+        await _store.SetColorAsync(profile, ConnectionColor.Green, TestContext.Current.CancellationToken);
+        Assert.Equal(ConnectionColor.Green, await new ConnectionStore(this).GetColorAsync(profile, TestContext.Current.CancellationToken));
+
+        await _store.SetColorAsync(profile, ConnectionColor.None, TestContext.Current.CancellationToken);
+        Assert.Equal(ConnectionColor.None, await _store.GetColorAsync(profile, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("Green", await File.ReadAllTextAsync(FilePath, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheColorIgnoresTheCaseOfThePathAndStaysWhenTheRecentListChanges()
+    {
+        ConnectionProfile profile = Sqlite("a.db");
+        await _store.SetColorAsync(profile, ConnectionColor.Red, TestContext.Current.CancellationToken);
+        for (int i = 0; i < ConnectionStore.MaxRecent + 1; i++)
+        {
+            await _store.AddRecentAsync(Sqlite($"{i}.db"), TestContext.Current.CancellationToken);
+        }
+
+        ConnectionProfile upper = profile with { DataSource = profile.DataSource.ToUpperInvariant() };
+        Assert.Equal(ConnectionColor.Red, await _store.GetColorAsync(upper, TestContext.Current.CancellationToken));
+        Assert.Contains("\"color\": \"Red\"", await File.ReadAllTextAsync(FilePath, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFileWithoutColorsStillReads()
+    {
+        Directory.CreateDirectory(DataFolder);
+        await File.WriteAllTextAsync(FilePath, """{ "recent": [] }""", TestContext.Current.CancellationToken);
+
+        Assert.Equal(ConnectionColor.None, await _store.GetColorAsync(Sqlite("a.db"), TestContext.Current.CancellationToken));
+        await _store.AddRecentAsync(Sqlite("a.db"), TestContext.Current.CancellationToken);
+        Assert.Single(await _store.GetRecentAsync(TestContext.Current.CancellationToken));
+    }
+
     private ConnectionProfile Sqlite(string fileName)
     {
         return new ConnectionProfile(fileName, "sqlite", Path.Combine(DataFolder, fileName));

@@ -6,7 +6,6 @@ using Glance.Core.Export;
 using Glance.Core.History;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
-using Glance.Core.Schema;
 using Glance.Core.Settings;
 
 namespace Glance.App.ViewModels;
@@ -19,15 +18,12 @@ public sealed class MainViewModel : ObservableObject
     private readonly Func<Task<string?>> _pickDatabaseFile;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
     private readonly Func<string, Task<TransactionChoice>> _askToEndTransaction;
+    private readonly List<DatabaseViewModel> _databases = [];
     private IReadOnlyList<HistoryEntry> _historyEntries = [];
-
-    // This connection reads the schema. Each tab has its own connection for its runs.
-    private DbConnection? _connection;
-    private ConnectionProfile? _profile;
     private ConnectionProfile? _profileToOpen;
     private int _lastQueryNumber;
 
-    /// <param name="provider">The provider that opens the database file.</param>
+    /// <param name="provider">The provider that opens the database files.</param>
     /// <param name="connectionStore">Keeps the recent connections.</param>
     /// <param name="history">Keeps the runs of all tabs.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
@@ -59,11 +55,11 @@ public sealed class MainViewModel : ObservableObject
         _pickSaveFile = pickSaveFile;
         _askToEndTransaction = askToEndTransaction;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
-        ExportSchemaCommand = new AsyncRelayCommand(ExportSchemaAsync, () => _connection is not null);
+        ExportSchemaCommand = new AsyncRelayCommand(_ => ExportSchemaAsync(SelectedTab?.Database), () => SelectedTab is not null);
     }
 
     /// <summary>
-    /// Asks the user for a database file and opens it.
+    /// Asks the user for a database file and opens it beside the open databases.
     /// </summary>
     public AsyncRelayCommand OpenCommand { get; }
 
@@ -73,24 +69,31 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<ConnectionProfile> RecentConnections { get; } = [];
 
     /// <summary>
-    /// Saves the schema as SQL, Markdown or JSON. The file extension that the user picks selects the format.
+    /// Saves the schema of the database of the selected tab as SQL, Markdown or JSON. The file extension that the user
+    /// picks selects the format.
     /// </summary>
     public AsyncRelayCommand ExportSchemaCommand { get; }
 
     /// <summary>
-    /// The root nodes of the schema tree of the open database.
+    /// The root nodes of the schema tree: 1 for each open database.
     /// </summary>
     public ObservableCollection<SchemaNodeViewModel> SchemaNodes { get; } = [];
 
     /// <summary>
-    /// The query tabs of the open database.
+    /// The query tabs of all open databases.
     /// </summary>
     public ObservableCollection<QueryTabViewModel> Tabs { get; } = [];
 
     public QueryTabViewModel? SelectedTab
     {
         get;
-        set => SetProperty(ref field, value);
+        set
+        {
+            if (SetProperty(ref field, value))
+            {
+                ExportSchemaCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     /// <summary>
@@ -114,9 +117,14 @@ public sealed class MainViewModel : ObservableObject
     } = "";
 
     /// <summary>
-    /// <see langword="true"/> while a database is open. The tabs show only then.
+    /// <see langword="true"/> while at least 1 database is open. The tabs show only then.
     /// </summary>
-    public bool IsDatabaseOpen => _connection is not null;
+    public bool IsDatabaseOpen => _databases.Count > 0;
+
+    /// <summary>
+    /// <see langword="true"/> if a tab has a transaction that is not committed.
+    /// </summary>
+    public bool HasOpenTransaction => Tabs.Any(t => t.IsTransactionOpen);
 
     public string Status
     {
@@ -156,17 +164,23 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Opens a new, empty query tab and selects it.
+    /// Opens a new, empty query tab for the database of the selected tab, or else for the last open database.
     /// </summary>
     public async Task NewTabAsync()
     {
-        await AddTabAsync(NextQueryName(), "");
+        if ((SelectedTab?.Database ?? _databases.LastOrDefault()) is { } database)
+        {
+            await NewTabAsync(database);
+        }
     }
 
     /// <summary>
-    /// <see langword="true"/> if a tab has a transaction that is not committed.
+    /// Opens a new, empty query tab for a database and selects it.
     /// </summary>
-    public bool HasOpenTransaction => Tabs.Any(t => t.IsTransactionOpen);
+    public async Task NewTabAsync(DatabaseViewModel database)
+    {
+        await AddTabAsync(database, "");
+    }
 
     /// <summary>
     /// Closes a tab and its connection. If the tab has an open transaction, the user must commit or roll back first.
@@ -199,24 +213,127 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Opens a table or view in a new tab with the name of the object.
+    /// Closes the tabs of a database, then the database.
     /// </summary>
-    public async Task OpenTableAsync(SchemaObject schemaObject)
+    /// <returns><see langword="false"/> if the user keeps a tab open, so the database stays open.</returns>
+    public async Task<bool> CloseDatabaseAsync(DatabaseViewModel database)
     {
-        ArgumentNullException.ThrowIfNull(schemaObject);
-        if (await AddTabAsync(schemaObject.Name, "") is { } tab)
+        ArgumentNullException.ThrowIfNull(database);
+        foreach (QueryTabViewModel tab in Tabs.Where(t => t.Database == database).ToList())
+        {
+            if (!await CloseTabAsync(tab))
+            {
+                return false;
+            }
+        }
+
+        _databases.Remove(database);
+        SchemaNodes.Remove(database.Node);
+        await database.DisposeAsync();
+        OnPropertyChanged(nameof(IsDatabaseOpen));
+        Status = $"Closed {database.Profile.Name}.";
+        return true;
+    }
+
+    /// <summary>
+    /// Closes all databases. Call it before the window closes.
+    /// </summary>
+    /// <returns><see langword="false"/> if the user keeps a tab open.</returns>
+    public async Task<bool> CloseAllAsync()
+    {
+        foreach (DatabaseViewModel database in _databases.ToList())
+        {
+            if (!await CloseDatabaseAsync(database))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Opens a table or view of a tree node in a new tab with the name of the object.
+    /// </summary>
+    public async Task OpenTableAsync(SchemaNodeViewModel node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (node.SchemaObject is not { } schemaObject || FindDatabase(node) is not { } database)
+        {
+            return;
+        }
+
+        if (await AddTabAsync(database, "", schemaObject.Name) is { } tab)
         {
             await tab.OpenTableAsync(schemaObject);
         }
     }
 
     /// <summary>
-    /// Opens the SQL of a history entry in a new tab.
+    /// Opens the SQL of a history entry in a new tab of its database. Opens the database first if it is not open.
     /// </summary>
     public async Task OpenFromHistoryAsync(HistoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        await AddTabAsync(NextQueryName(), entry.Sql);
+        ConnectionProfile profile = new(Path.GetFileName(entry.DataSource), _provider.Id, entry.DataSource);
+        if (await GetOrOpenDatabaseAsync(profile, CancellationToken.None) is { } database)
+        {
+            await AddTabAsync(database, entry.Sql);
+        }
+    }
+
+    /// <summary>
+    /// Saves the schema of a database as SQL, Markdown or JSON. The file extension that the user picks selects the format.
+    /// </summary>
+    public async Task ExportSchemaAsync(DatabaseViewModel? database)
+    {
+        if (database is null)
+        {
+            return;
+        }
+
+        string name = database.Profile.Name;
+        string? path = await _pickSaveFile(
+            $"{Path.GetFileNameWithoutExtension(name)}-schema",
+            [new("SQL script", ".sql"), new("Markdown", ".md"), new("JSON", ".json")]);
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(_provider, database.Connection, CancellationToken.None);
+            string text = Path.GetExtension(path).ToUpperInvariant() switch
+            {
+                ".MD" => SchemaExport.ToMarkdown(name, objects),
+                ".JSON" => SchemaExport.ToJson(name, objects),
+                _ => SchemaExport.ToSql(name, objects),
+            };
+            await File.WriteAllTextAsync(path, text, CancellationToken.None);
+            Status = $"Exported {objects.Count} tables and views of {name} to {path}";
+        }
+        catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
+        {
+            Status = $"Error: {exception.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Sets the color of a database and saves it. A failure to save does not stop the user, so it only shows in the status line.
+    /// </summary>
+    public async Task SetColorAsync(DatabaseViewModel database, ConnectionColor color)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        database.Color = color;
+        try
+        {
+            await _connectionStore.SetColorAsync(database.Profile, color, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot save the color: {exception.Message}";
+        }
     }
 
     /// <summary>
@@ -248,22 +365,21 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private string NextQueryName()
+    /// <summary>
+    /// Finds the database of a tree node: the node itself, or a node 2 levels below the root (a table or a view).
+    /// </summary>
+    private DatabaseViewModel? FindDatabase(SchemaNodeViewModel node)
     {
-        _lastQueryNumber++;
-        return string.Create(CultureInfo.CurrentCulture, $"Query {_lastQueryNumber}");
+        return node.Database ?? _databases.FirstOrDefault(d => d.Node.Children.Any(folder => folder.Children.Contains(node)));
     }
 
-    /// <returns>The new tab, or <see langword="null"/> if no database is open or the connection fails.</returns>
-    private async Task<QueryTabViewModel?> AddTabAsync(string header, string sql)
+    /// <param name="database">The database of the tab.</param>
+    /// <param name="sql">The first text of the editor.</param>
+    /// <param name="name">The name of the tab, or <see langword="null"/> for the next "Query N".</param>
+    /// <returns>The new tab, or <see langword="null"/> if the connection fails.</returns>
+    private async Task<QueryTabViewModel?> AddTabAsync(DatabaseViewModel database, string sql, string? name = null)
     {
-        if (_profile is null)
-        {
-            return null;
-        }
-
-        // The user has full read and write access. Only agents get read-only connections.
-        DbConnection connection = _provider.CreateConnection(_profile, isReadOnly: false);
+        DbConnection connection = _provider.CreateConnection(database.Profile, isReadOnly: false);
         try
         {
             await connection.OpenAsync();
@@ -275,7 +391,13 @@ public sealed class MainViewModel : ObservableObject
             return null;
         }
 
-        QueryTabViewModel tab = new(header, sql, _provider, connection, _profile.DataSource, _history, _pickSaveFile, _askToEndTransaction);
+        if (name is null)
+        {
+            _lastQueryNumber++;
+            name = string.Create(CultureInfo.CurrentCulture, $"Query {_lastQueryNumber}");
+        }
+
+        QueryTabViewModel tab = new(name, sql, database, _provider, connection, _history, _pickSaveFile, _askToEndTransaction);
         tab.SchemaChanged += OnSchemaChanged;
         Tabs.Add(tab);
         SelectedTab = tab;
@@ -284,18 +406,18 @@ public sealed class MainViewModel : ObservableObject
 
     private async void OnSchemaChanged(object? sender, EventArgs e)
     {
-        if (_connection is null)
+        if (sender is not QueryTabViewModel { Database: var database })
         {
             return;
         }
 
         try
         {
-            await LoadSchemaAsync(_connection, CancellationToken.None);
+            await database.LoadSchemaAsync(CancellationToken.None);
         }
         catch (DbException exception)
         {
-            Status = $"Cannot read the schema: {exception.Message}";
+            Status = $"Cannot read the schema of {database.Profile.Name}: {exception.Message}";
         }
     }
 
@@ -314,32 +436,67 @@ public sealed class MainViewModel : ObservableObject
             profile = new ConnectionProfile(Path.GetFileName(path), _provider.Id, path);
         }
 
-        if (!await CloseAsync())
+        if (_databases.FirstOrDefault(d => d.IsSame(profile)) is { } open)
         {
+            // An open database does not open a second time. Its last tab is selected, or a new one opens.
+            if (Tabs.LastOrDefault(t => t.Database == open) is { } tab)
+            {
+                SelectedTab = tab;
+            }
+            else
+            {
+                await NewTabAsync(open);
+            }
+
+            Status = $"{open.Profile.Name} is already open.";
             return;
         }
 
-        DbConnection connection = _provider.CreateConnection(profile, isReadOnly: false);
-        int objectCount;
+        if (await GetOrOpenDatabaseAsync(profile, cancellationToken) is { } database)
+        {
+            await NewTabAsync(database);
+        }
+    }
+
+    /// <returns>The database, or <see langword="null"/> if it cannot open.</returns>
+    private async Task<DatabaseViewModel?> GetOrOpenDatabaseAsync(ConnectionProfile profile, CancellationToken cancellationToken)
+    {
+        if (_databases.FirstOrDefault(d => d.IsSame(profile)) is { } open)
+        {
+            return open;
+        }
+
+        DatabaseViewModel database;
         try
         {
-            await connection.OpenAsync(cancellationToken);
-            objectCount = await LoadSchemaAsync(connection, cancellationToken);
+            database = await DatabaseViewModel.OpenAsync(_provider, profile, cancellationToken);
         }
         catch (DbException exception)
         {
-            await connection.DisposeAsync();
             Status = $"Cannot open {profile.Name}: {exception.Message}";
-            return;
+            return null;
         }
 
-        _connection = connection;
-        _profile = profile;
-        ExportSchemaCommand.NotifyCanExecuteChanged();
+        database.Color = await GetColorAsync(profile);
+        _databases.Add(database);
+        SchemaNodes.Add(database.Node);
         OnPropertyChanged(nameof(IsDatabaseOpen));
-        Status = $"{profile.Name}: {objectCount} tables and views";
-        await AddTabAsync(NextQueryName(), "");
+        Status = $"{profile.Name}: {database.Node.Children.Sum(folder => folder.Children.Count)} tables and views";
         await AddRecentAsync(profile);
+        return database;
+    }
+
+    private async Task<ConnectionColor> GetColorAsync(ConnectionProfile profile)
+    {
+        try
+        {
+            return await _connectionStore.GetColorAsync(profile, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot read the color of {profile.Name}: {exception.Message}";
+            return ConnectionColor.None;
+        }
     }
 
     /// <summary>
@@ -364,80 +521,5 @@ public sealed class MainViewModel : ObservableObject
         {
             RecentConnections.Add(profile);
         }
-    }
-
-    private async Task ExportSchemaAsync(CancellationToken cancellationToken)
-    {
-        if (_connection is null || _profile is null)
-        {
-            return;
-        }
-
-        string? path = await _pickSaveFile(
-            $"{Path.GetFileNameWithoutExtension(_profile.Name)}-schema",
-            [new("SQL script", ".sql"), new("Markdown", ".md"), new("JSON", ".json")]);
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(_provider, _connection, cancellationToken);
-            string text = Path.GetExtension(path).ToUpperInvariant() switch
-            {
-                ".MD" => SchemaExport.ToMarkdown(_profile.Name, objects),
-                ".JSON" => SchemaExport.ToJson(_profile.Name, objects),
-                _ => SchemaExport.ToSql(_profile.Name, objects),
-            };
-            await File.WriteAllTextAsync(path, text, cancellationToken);
-            Status = $"Exported {objects.Count} tables and views to {path}";
-        }
-        catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
-        {
-            Status = $"Error: {exception.Message}";
-        }
-    }
-
-    /// <returns>The number of tables and views.</returns>
-    private async Task<int> LoadSchemaAsync(DbConnection connection, CancellationToken cancellationToken)
-    {
-        DatabaseSchema schema = await _provider.GetSchemaAsync(connection, cancellationToken);
-        SchemaNodes.Clear();
-        foreach (SchemaNodeViewModel node in SchemaTreeBuilder.BuildRoots(
-            schema, o => _provider.GetObjectDetailsAsync(connection, o, CancellationToken.None)))
-        {
-            SchemaNodes.Add(node);
-        }
-
-        return schema.Objects.Count;
-    }
-
-    /// <summary>
-    /// Closes all tabs and the database. Call it also before the window closes.
-    /// </summary>
-    /// <returns><see langword="false"/> if the user keeps a tab open, so the database stays open.</returns>
-    public async Task<bool> CloseAsync()
-    {
-        foreach (QueryTabViewModel tab in Tabs.ToList())
-        {
-            if (!await CloseTabAsync(tab))
-            {
-                return false;
-            }
-        }
-
-        _lastQueryNumber = 0;
-        if (_connection is not null)
-        {
-            await _connection.DisposeAsync();
-            _connection = null;
-            _profile = null;
-            ExportSchemaCommand.NotifyCanExecuteChanged();
-            OnPropertyChanged(nameof(IsDatabaseOpen));
-        }
-
-        SchemaNodes.Clear();
-        return true;
     }
 }

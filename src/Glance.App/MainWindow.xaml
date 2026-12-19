@@ -3,6 +3,7 @@
     x:Class="Glance.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Glance.App.Controls"
     xmlns:viewModels="using:Glance.App.ViewModels"
     Title="Glance">
     <Grid Padding="16" RowSpacing="12">
@@ -60,10 +61,17 @@
                 <TreeView.ItemTemplate>
                     <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
                         <TreeViewItem
+                            ToolTipService.ToolTip="{x:Bind ToolTip}"
                             HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
                             IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                             ItemsSource="{x:Bind Children}">
                             <StackPanel Orientation="Horizontal" Spacing="8">
+                                <!--  The color of a database root node. Other nodes have no database, so the bar stays collapsed.  -->
+                                <Border
+                                    Width="4"
+                                    Background="{x:Bind controls:ConnectionColors.ToBrush(Database.Color), Mode=OneWay}"
+                                    CornerRadius="2"
+                                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
                                 <TextBlock Text="{x:Bind Text}" />
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
                             </StackPanel>

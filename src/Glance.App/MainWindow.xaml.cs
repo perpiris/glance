@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
         // creates the connection code, and then reports the handlers as unused (IDE0051).
         SchemaTree.Expanding += OnSchemaTreeExpanding;
         SchemaTree.DoubleTapped += OnSchemaTreeDoubleTapped;
+        SchemaTree.RightTapped += OnSchemaTreeRightTapped;
         RecentMenu.Opening += OnRecentMenuOpening;
         HistoryFlyout.Opening += (_, _) => _ = ViewModel.LoadHistoryAsync();
         HistoryList.ItemClick += OnHistoryItemClick;
@@ -72,7 +73,7 @@ public sealed partial class MainWindow : Window
 
         // The question is asynchronous, so the window stays open first and closes again after the answer.
         args.Cancel = true;
-        if (await ViewModel.CloseAsync())
+        if (await ViewModel.CloseAllAsync())
         {
             _canClose = true;
             Close();
@@ -121,7 +122,9 @@ public sealed partial class MainWindow : Window
 
         foreach (QueryTabViewModel tab in e.NewItems?.OfType<QueryTabViewModel>() ?? [])
         {
-            QueryTabs.TabItems.Add(new TabViewItem { Header = tab.Header, Tag = tab, Content = new QueryTabView(tab) });
+            TabViewItem item = new() { Header = tab.Header, Tag = tab, Content = new QueryTabView(tab) };
+            ToolTipService.SetToolTip(item, tab.Database.Profile.DataSource);
+            QueryTabs.TabItems.Add(item);
         }
     }
 
@@ -203,10 +206,48 @@ public sealed partial class MainWindow : Window
     private void OnSchemaTreeDoubleTapped(object _, DoubleTappedRoutedEventArgs e)
     {
         // In the item template, the data context of each element is its node.
-        if (e.OriginalSource is FrameworkElement { DataContext: SchemaNodeViewModel { SchemaObject: { } schemaObject } })
+        if (e.OriginalSource is FrameworkElement { DataContext: SchemaNodeViewModel { SchemaObject: not null } node })
         {
             e.Handled = true;
-            _ = ViewModel.OpenTableAsync(schemaObject);
+            _ = ViewModel.OpenTableAsync(node);
         }
+    }
+
+    private void OnSchemaTreeRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        // Only the root node of a database has a menu.
+        if (e.OriginalSource is not FrameworkElement { DataContext: SchemaNodeViewModel { Database: { } database } } element)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        MenuFlyout menu = new();
+        AddMenuItem(menu, "New query", () => _ = ViewModel.NewTabAsync(database));
+        AddMenuItem(menu, "Export schema…", () => _ = ViewModel.ExportSchemaAsync(database));
+        menu.Items.Add(CreateColorMenu(database));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddMenuItem(menu, "Close database", () => _ = ViewModel.CloseDatabaseAsync(database));
+        menu.ShowAt(element, e.GetPosition(element));
+    }
+
+    private MenuFlyoutSubItem CreateColorMenu(DatabaseViewModel database)
+    {
+        MenuFlyoutSubItem colors = new() { Text = "Color" };
+        foreach (ConnectionColor color in Enum.GetValues<ConnectionColor>())
+        {
+            RadioMenuFlyoutItem item = new() { Text = color.ToString(), IsChecked = color == database.Color };
+            item.Click += (_, _) => _ = ViewModel.SetColorAsync(database, color);
+            colors.Items.Add(item);
+        }
+
+        return colors;
+    }
+
+    private static void AddMenuItem(MenuFlyout menu, string text, Action action)
+    {
+        MenuFlyoutItem item = new() { Text = text };
+        item.Click += (_, _) => action();
+        menu.Items.Add(item);
     }
 }
