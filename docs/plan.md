@@ -129,10 +129,11 @@ Rules:
 - [x] Tools: Rider; Visual Studio is optional (fallback and MSIX later), see [ADR 0000](adr/0000-solution-structure-and-stack.md)
 - [x] Create solution and projects per the layout above
 - [ ] Unpackaged, self-contained "hello world" WinUI app runs, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
-- [ ] Hand-written MVVM base classes (`ObservableObject`, `RelayCommand`, `AsyncRelayCommand`), see [ADR 0000](adr/0000-solution-structure-and-stack.md); System.Text.Json source generation
+- [x] Hand-written MVVM base classes (`ObservableObject`, `RelayCommand`, `AsyncRelayCommand`) with tests, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
+- [ ] System.Text.Json source generation (moved to milestone 2, with the first JSON config)
 - [x] Strict build: `Directory.Build.props` and `.editorconfig` enforced in build, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
-- [ ] Sample SQLite database in a `samples/` folder
-- [ ] Git repo, `.gitignore`, README
+- [x] Sample SQLite database: `samples/chinook.db`
+- [x] Git repo, `.gitignore`, README
 - [x] `docs/` with plan, brief and ADRs
 
 ### Milestone 1: Run queries (SQLite)

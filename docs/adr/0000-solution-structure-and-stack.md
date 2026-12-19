@@ -18,7 +18,7 @@ Glance.slnx
 ├─ tests/
 │  ├─ Glance.Core.Tests
 │  └─ Glance.Providers.Tests        shared test kit every provider must pass
-├─ samples/                         sample SQLite database
+├─ samples/chinook.db               sample SQLite database (Chinook, https://github.com/lerocha/chinook-database)
 ├─ docs/                            plan, brief, ADRs
 ├─ .github/workflows/build.yml      CI: restore, build, test
 └─ global.json                      pins the .NET 10 SDK
@@ -36,7 +36,7 @@ Rules:
 |---|---|
 | Language / runtime | C# on .NET 10 (LTS), Native AOT where possible. `global.json` pins SDK `10.0.405` (`rollForward: latestFeature`) |
 | UI | WinUI 3 (Windows App SDK) |
-| MVVM | Hand-written base classes: `ObservableObject`, `RelayCommand`, `AsyncRelayCommand` |
+| MVVM | Hand-written base classes in `Glance.Core/Mvvm`: `ObservableObject`, `RelayCommand`, `AsyncRelayCommand` (cancellable, 1 run at a time) |
 | JSON | `System.Text.Json` with source generation |
 | SQLite | `Microsoft.Data.Sqlite` |
 | SQL Server | `Microsoft.Data.SqlClient` |
@@ -81,7 +81,7 @@ Not chosen now:
 
 The repository is `perpiris/glance` on GitHub. The branch is `master`.
 
-CI ([`.github/workflows/build.yml`](../../.github/workflows/build.yml)) runs on `windows-latest` for each push and pull request to `master`. The job `build` restores, builds (Release) and tests `Glance.slnx`. The SDK comes from `global.json`, so CI and the local build use the same SDK and analyzers.
+CI ([`.github/workflows/build.yml`](../../.github/workflows/build.yml)) runs on `windows-latest` for each push and pull request to `master`. The job `build` restores, checks the format (`dotnet format --verify-no-changes`), builds (Release) and tests `Glance.slnx`. The SDK comes from `global.json`, so CI and the local build use the same SDK and analyzers.
 
 The ruleset `master` (repository settings → Rules → Rulesets) applies to the default branch:
 
