@@ -127,7 +127,7 @@ Rules:
 
 ### Milestone 0: Setup
 - [x] Tools: Rider; Visual Studio is optional (fallback and MSIX later), see [ADR 0000](adr/0000-solution-structure-and-stack.md)
-- [ ] Create solution and projects per the layout above
+- [x] Create solution and projects per the layout above
 - [ ] Unpackaged, self-contained "hello world" WinUI app runs, see [ADR 0000](adr/0000-solution-structure-and-stack.md)
 - [ ] Hand-written MVVM base classes (`ObservableObject`, `RelayCommand`, `AsyncRelayCommand`), see [ADR 0000](adr/0000-solution-structure-and-stack.md); System.Text.Json source generation
 - [x] Strict build: `Directory.Build.props` and `.editorconfig` enforced in build, see [ADR 0000](adr/0000-solution-structure-and-stack.md)

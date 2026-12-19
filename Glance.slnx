@@ -1,4 +1,9 @@
 <Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="ARM64" />
+  </Configurations>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path=".gitattributes" />
@@ -18,5 +23,17 @@
     <File Path="docs/adr/README.md" />
     <File Path="docs/adr/template.md" />
     <File Path="docs/adr/0000-solution-structure-and-stack.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Glance.App/Glance.App.csproj">
+      <Platform Solution="*|Any CPU" Project="x64" />
+    </Project>
+    <Project Path="src/Glance.Core/Glance.Core.csproj" />
+    <Project Path="src/Glance.Mcp/Glance.Mcp.csproj" />
+    <Project Path="src/Glance.Providers.Sqlite/Glance.Providers.Sqlite.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Glance.Core.Tests/Glance.Core.Tests.csproj" />
+    <Project Path="tests/Glance.Providers.Tests/Glance.Providers.Tests.csproj" />
   </Folder>
 </Solution>

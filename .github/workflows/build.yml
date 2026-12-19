@@ -26,8 +26,12 @@ jobs:
       - name: Restore
         run: dotnet restore Glance.slnx
 
+      - name: Format
+        run: dotnet format Glance.slnx --verify-no-changes --no-restore
+
       - name: Build
         run: dotnet build Glance.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test Glance.slnx --configuration Release --no-build
+        # Exit code 8 means "0 tests ran". Remove --ignore-exit-code 8 when the first tests exist.
+        run: dotnet test --solution Glance.slnx --configuration Release --no-build --ignore-exit-code 8
