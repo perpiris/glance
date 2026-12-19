@@ -1,0 +1,115 @@
+# 0000: Solution structure and stack
+
+- **Date:** 2026-12-19
+- **Last updated:** 2026-12-19
+
+This ADR is a living document. When the structure, the stack or the build settings change, update this file. Do not write a new ADR for small changes.
+
+## Solution structure
+
+```
+Glance.slnx
+├─ src/
+│  ├─ Glance.App                    WinUI 3 desktop app (views, view models) → Glance.exe
+│  ├─ Glance.Core                   shared logic, no UI references
+│  ├─ Glance.Mcp                    console app: MCP server for agents (stdio) → glance-mcp.exe
+│  ├─ Glance.Providers.Sqlite       Microsoft.Data.Sqlite
+│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient (milestone 5)
+├─ tests/
+│  ├─ Glance.Core.Tests
+│  └─ Glance.Providers.Tests        shared test kit every provider must pass
+├─ samples/                         sample SQLite database
+└─ docs/                            plan, brief, ADRs
+```
+
+Rules:
+
+- `Glance.Core` has no UI types and no Windows-only types (no WinUI, no `Windows.*` APIs). A macOS app can then use it later.
+- `Glance.Mcp` is a separate executable. The agent starts it. It works when the app is closed.
+- `Glance.slnx` lists the files in `docs/` and the root config files as solution items, so Rider shows them. When you add a file to `docs/`, also add it to `Glance.slnx`.
+
+## Stack
+
+| Area | Choice |
+|---|---|
+| Language / runtime | C# on .NET 10 (LTS), Native AOT where possible |
+| UI | WinUI 3 (Windows App SDK) |
+| MVVM | Hand-written base classes: `ObservableObject`, `RelayCommand`, `AsyncRelayCommand` |
+| JSON | `System.Text.Json` with source generation |
+| SQLite | `Microsoft.Data.Sqlite` |
+| SQL Server | `Microsoft.Data.SqlClient` |
+| MySQL / MariaDB, PostgreSQL (later) | `MySqlConnector`, `Npgsql` |
+| MCP | `ModelContextProtocol` (official C# SDK) |
+| Tests | xUnit |
+| Package versions | Central package management (`Directory.Packages.props`) |
+
+## Packaging
+
+For development, `Glance.App` is **unpackaged** and **self-contained**:
+
+```xml
+<WindowsPackageType>None</WindowsPackageType>
+<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+```
+
+Reasons:
+
+- The app runs from Rider like a normal `.exe`, with no certificate and no deploy step.
+- File paths are real. The app and `glance-mcp.exe` share `%LocalAppData%\Glance` (config and `audit.db`) with no extra work. A packaged app's writes to `%LocalAppData%` go to a private per-app folder that `glance-mcp.exe` cannot see.
+- The Windows App SDK runtime ships in the app folder. The user installs nothing extra.
+- Glance needs no feature that requires a package identity.
+
+Rules, so that a change to MSIX later stays a project-configuration change:
+
+1. Use no API that needs a package identity, for example `ApplicationData.Current`. Use `Environment.GetFolderPath`.
+2. All OS paths go through `IAppPaths`.
+3. Shared files stay in `%LocalAppData%\Glance`. When the app is packaged, turn off write virtualization in the manifest (`desktop6:FileSystemWriteVirtualization` with the `unvirtualizedResources` capability). **NOT VERIFIED:** not tested with the Windows App SDK.
+
+Not chosen now:
+
+- **MSIX:** gives a clean install, auto-update and Store or winget, but needs signing and a deploy step for every run. Decide again when we build the installer. A sparse package (identity without moving the files) is another option then.
+
+## Tools
+
+- Development is in Rider. The WinUI build tools (XAML compiler, Windows API projections) come from NuGet, so `dotnet build` and Rider can build the app.
+- Visual Studio is optional. Use it as a fallback for WinUI build problems, for the XAML Live Visual Tree, and later for MSIX packaging.
+- **NOT VERIFIED:** a WinUI build with `dotnet build` on this machine. The first build of `Glance.App` checks this.
+
+## Packages
+
+Use only the packages in the stack table. For everything else, use the .NET base library or write a small class.
+
+Reason: many packages exist for small things that are easy to write. Each package is a dependency to update, trust and understand, and some use reflection that breaks Native AOT and trimming.
+
+Not chosen:
+
+- **CommunityToolkit.Mvvm:** small and AOT-safe, but a dependency for about 100 lines of code.
+- **ReactiveUI, Prism:** large frameworks with more reflection.
+
+## Strict build
+
+[`Directory.Build.props`](../../Directory.Build.props) applies to every project:
+
+- `TreatWarningsAsErrors` and `MSBuildTreatWarningsAsErrors`: every warning fails the build.
+- `EnforceCodeStyleInBuild`: the `IDExxxx` code-style rules run in the build, not only in the IDE.
+- `AnalysisLevel` `latest-recommended`: the .NET analyzers (`CAxxxx`) run with the recommended rule set.
+- `Nullable` enable, `ImplicitUsings` enable.
+- `GenerateDocumentationFile`: `IDE0005` (unnecessary usings) runs in the build only with this setting. `CS1591` (missing XML comment) is off.
+
+In [`.editorconfig`](../../.editorconfig):
+
+- All code-style rules have the severity `warning`.
+- `dotnet_diagnostic.*.severity = warning` turns on formatting (`IDE0055`), naming (`IDE1006`), unnecessary usings (`IDE0005`), simplification (`IDE0001`, `IDE0002`, `IDE0004`) and unused private members (`IDE0051`, `IDE0052`).
+- Exception: `IDE0058` (unused return value) stays `silent`. Otherwise every call such as `StringBuilder.Append` needs `_ =`.
+
+Consequences:
+
+- Code that does not follow `.editorconfig` does not compile.
+- Generated code (XAML `*.g.cs` files) is not checked.
+- If a rule is wrong for this project, change it in `.editorconfig`. Use `#pragma warning disable` only with a comment that gives the reason.
+
+Not chosen:
+
+- **`AnalysisMode` `All`:** stricter, but it turns on rules that do not fit a UI app, for example `CA2007` (`ConfigureAwait`) and `CA1303` (localize literals).
+
+**NOT VERIFIED:** `IDE0003` (remove `this.`) did not fail a test build. Check this at the first build of the real projects.
