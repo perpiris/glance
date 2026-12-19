@@ -13,29 +13,31 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly IDatabaseProvider _provider;
     private readonly Func<Task<string?>> _pickDatabaseFile;
-    private readonly Func<string, Task<string?>> _pickExportFile;
+    private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
     private DbConnection? _connection;
     private string _databaseName = "";
     private TimeSpan _duration;
-    private string? _openTableSql;
+    private SchemaObject? _tableToOpen;
+    private string? _resultTableName;
 
     /// <param name="provider">The provider that opens the database file.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
-    /// <param name="pickExportFile">
-    /// Asks the user where to save a schema export. Gets a suggested file name without an extension.
+    /// <param name="pickSaveFile">
+    /// Asks the user where to save a file. Gets a suggested file name without an extension, and the file types.
     /// Returns <see langword="null"/> if the user cancels.
     /// </param>
-    public MainViewModel(IDatabaseProvider provider, Func<Task<string?>> pickDatabaseFile, Func<string, Task<string?>> pickExportFile)
+    public MainViewModel(IDatabaseProvider provider, Func<Task<string?>> pickDatabaseFile, Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
-        ArgumentNullException.ThrowIfNull(pickExportFile);
+        ArgumentNullException.ThrowIfNull(pickSaveFile);
         _provider = provider;
         _pickDatabaseFile = pickDatabaseFile;
-        _pickExportFile = pickExportFile;
+        _pickSaveFile = pickSaveFile;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
         RunCommand = new AsyncRelayCommand(RunAsync, () => _connection is not null);
         ExportSchemaCommand = new AsyncRelayCommand(ExportSchemaAsync, () => _connection is not null);
+        ExportDataCommand = new AsyncRelayCommand(ExportDataAsync, () => Run is { ResultSets.Count: > 0 });
     }
 
     public AsyncRelayCommand OpenCommand { get; }
@@ -49,6 +51,11 @@ public sealed class MainViewModel : ObservableObject
     /// Saves the schema as SQL, Markdown or JSON. The file extension that the user picks selects the format.
     /// </summary>
     public AsyncRelayCommand ExportSchemaCommand { get; }
+
+    /// <summary>
+    /// Saves all rows of the last result set as CSV, JSON or INSERT statements. The file extension selects the format.
+    /// </summary>
+    public AsyncRelayCommand ExportDataCommand { get; }
 
     /// <summary>
     /// The root nodes of the schema tree of the open database.
@@ -75,7 +82,13 @@ public sealed class MainViewModel : ObservableObject
     public QueryRunViewModel? Run
     {
         get;
-        private set => SetProperty(ref field, value);
+        private set
+        {
+            if (SetProperty(ref field, value))
+            {
+                ExportDataCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     public string Status
@@ -129,8 +142,8 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        // RunAsync uses this text 1 time. The run goes through RunCommand, so Cancel works for it too.
-        _openTableSql = $"SELECT * FROM {_provider.QuoteIdentifier(schemaObject.Name)}";
+        // RunAsync uses this table 1 time. The run goes through RunCommand, so Cancel works for it too.
+        _tableToOpen = schemaObject;
         await RunCommand.ExecuteAsync();
     }
 
@@ -141,7 +154,9 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        string? path = await _pickExportFile($"{Path.GetFileNameWithoutExtension(_databaseName)}-schema");
+        string? path = await _pickSaveFile(
+            $"{Path.GetFileNameWithoutExtension(_databaseName)}-schema",
+            [new("SQL script", ".sql"), new("Markdown", ".md"), new("JSON", ".json")]);
         if (path is null)
         {
             return;
@@ -165,10 +180,58 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private async Task ExportDataAsync(CancellationToken cancellationToken)
+    {
+        if (Run is not { ResultSets.Count: > 0 })
+        {
+            return;
+        }
+
+        // The last result set is the one that pages. A table that was opened from the tree gives the name for INSERT.
+        ResultSetViewModel result = Run.ResultSets[^1];
+        string table = _resultTableName ?? "query_result";
+        string? path = await _pickSaveFile(table, [new("CSV", ".csv"), new("JSON", ".json"), new("SQL INSERT statements", ".sql")]);
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Status = "Exporting…";
+            await result.LoadAllAsync(cancellationToken);
+            IEnumerable<IReadOnlyList<object?>> rows = result.Rows.Select(r => r.Values);
+            await using (FileStream stream = File.Create(path))
+            {
+                switch (Path.GetExtension(path).ToUpperInvariant())
+                {
+                    case ".JSON":
+                        await DataExport.WriteJsonAsync(stream, result.Columns, rows, cancellationToken);
+                        break;
+                    case ".SQL":
+                        await DataExport.WriteInsertsAsync(stream, _provider, table, result.Columns, rows, cancellationToken);
+                        break;
+                    default:
+                        await DataExport.WriteCsvAsync(stream, result.Columns, rows, cancellationToken);
+                        break;
+                }
+            }
+
+            Status = $"Exported {result.Rows.Count:N0} rows to {path}";
+        }
+        catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
+        {
+            Status = $"Error: {exception.Message}";
+        }
+    }
+
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        string sql = _openTableSql ?? (string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql);
-        _openTableSql = null;
+        SchemaObject? table = _tableToOpen;
+        _tableToOpen = null;
+        string sql = table is not null
+            ? $"SELECT * FROM {_provider.QuoteIdentifier(table.Name)}"
+            : string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql;
         IReadOnlyList<string> batches = _provider.SplitBatches(sql);
         if (_connection is null || batches.Count == 0)
         {
@@ -188,6 +251,7 @@ public sealed class MainViewModel : ObservableObject
                 run.ResultSets[^1].RowsLoaded += OnRowsLoaded;
             }
 
+            _resultTableName = table?.Name;
             Run = run;
             UpdateRunStatus();
 

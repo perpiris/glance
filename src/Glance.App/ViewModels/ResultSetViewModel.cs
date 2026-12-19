@@ -69,6 +69,19 @@ public sealed class ResultSetViewModel
         RowsLoaded?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// Loads all rows that are not loaded yet, for example before an export.
+    /// </summary>
+    public async Task LoadAllAsync(CancellationToken cancellationToken)
+    {
+        while (!IsComplete)
+        {
+            await AddPageAsync(cancellationToken);
+        }
+
+        RowsLoaded?.Invoke(this, EventArgs.Empty);
+    }
+
     internal async Task AddPageAsync(CancellationToken cancellationToken)
     {
         if (_reader is null)

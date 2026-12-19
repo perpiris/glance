@@ -152,7 +152,7 @@ Rules:
 - [x] Schema tree: tables, views, indexes, triggers; columns with types, keys, nullability
 - [x] "Open table" with paging
 - [x] Schema export: **SQL (DDL)**, **Markdown docs**, **JSON**
-- [ ] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
+- [x] Data export: CSV, JSON, `INSERT` statements (query results or whole tables)
 - [ ] Recent files / connections
 - [ ] Results grid: resizable columns, cell and row selection, copy, keyboard navigation (see [ADR 0001](adr/0001-custom-results-grid.md))
 

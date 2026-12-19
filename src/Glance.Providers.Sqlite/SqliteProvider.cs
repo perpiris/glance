@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 
 using Glance.Core.Providers;
 using Glance.Core.Schema;
@@ -32,6 +33,23 @@ public sealed class SqliteProvider : IDatabaseProvider
 
         // In a quoted name, SQLite reads 2 double quotes as 1.
         return $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
+    public string FormatLiteral(object? value)
+    {
+        return value switch
+        {
+            null or DBNull => "NULL",
+            bool flag => flag ? "1" : "0",
+            double number => FormatReal(number),
+            float number => FormatReal(number),
+            long or int or short or byte or sbyte or ushort or uint or ulong or decimal =>
+                Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+            byte[] bytes => $"X'{Convert.ToHexString(bytes)}'",
+            DateTime dateTime => QuoteText(dateTime.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
+            IFormattable formattable => QuoteText(formattable.ToString(null, CultureInfo.InvariantCulture)),
+            _ => QuoteText(value.ToString() ?? ""),
+        };
     }
 
     public IReadOnlyList<string> SplitBatches(string sql)
@@ -224,6 +242,30 @@ public sealed class SqliteProvider : IDatabaseProvider
         parameter.Value = name;
         command.Parameters.Add(parameter);
         return command;
+    }
+
+    private static string FormatReal(double number)
+    {
+        // SQLite has no literal for infinity, but a number that is too large to store reads as infinity.
+        if (double.IsInfinity(number))
+        {
+            return number > 0 ? "9e999" : "-9e999";
+        }
+
+        // NaN cannot be stored: SQLite stores it as NULL.
+        if (double.IsNaN(number))
+        {
+            return "NULL";
+        }
+
+        // "R" gives the shortest text that reads back as the same value. A ".0" keeps a whole number REAL.
+        string text = number.ToString("R", CultureInfo.InvariantCulture);
+        return text.Contains('.', StringComparison.Ordinal) || text.Contains('E', StringComparison.Ordinal) ? text : $"{text}.0";
+    }
+
+    private static string QuoteText(string text)
+    {
+        return $"'{text.Replace("'", "''", StringComparison.Ordinal)}'";
     }
 
     private static void AddBatch(List<string> batches, string text)

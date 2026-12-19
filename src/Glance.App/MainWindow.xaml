@@ -21,6 +21,7 @@
                 ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)" />
             <Button Command="{x:Bind ViewModel.RunCommand.CancelCommand}" Content="Cancel" />
             <Button Command="{x:Bind ViewModel.ExportSchemaCommand}" Content="Export schema…" />
+            <Button Command="{x:Bind ViewModel.ExportDataCommand}" Content="Export data…" />
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="12">
