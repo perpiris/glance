@@ -46,6 +46,15 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
+    /// <see langword="true"/> if agents can read the database through <c>glance-mcp.exe</c>.
+    /// </summary>
+    public bool IsExposed
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
+
+    /// <summary>
     /// The text that the names of the shown tables and views contain. The compare ignores case. Empty shows all.
     /// </summary>
     public string Filter

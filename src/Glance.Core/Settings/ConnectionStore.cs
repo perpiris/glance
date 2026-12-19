@@ -6,7 +6,8 @@ using Glance.Core.Providers;
 namespace Glance.Core.Settings;
 
 /// <summary>
-/// Reads and writes <c>connections.json</c> in <see cref="IAppPaths.DataFolder"/>: the recent connections and the colors.
+/// Reads and writes <c>connections.json</c> in <see cref="IAppPaths.DataFolder"/>: the recent connections, the colors and
+/// the connections that agents can use.
 /// </summary>
 public sealed class ConnectionStore(IAppPaths paths)
 {
@@ -71,6 +72,48 @@ public sealed class ConnectionStore(IAppPaths paths)
         await WriteAsync(file with { Colors = colors }, cancellationToken);
     }
 
+    /// <summary>
+    /// Returns the connections that agents can use through <c>glance-mcp.exe</c>. A new connection is not in this list.
+    /// </summary>
+    public async Task<IReadOnlyList<ConnectionProfile>> GetExposedAsync(CancellationToken cancellationToken)
+    {
+        return (await ReadAsync(cancellationToken)).Exposed;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> if agents can use the connection.
+    /// </summary>
+    public async Task<bool> IsExposedAsync(ConnectionProfile profile, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return (await ReadAsync(cancellationToken)).Exposed.Any(p => IsSameDatabase(p, profile));
+    }
+
+    /// <summary>
+    /// Lets agents use a connection, or stops it.
+    /// </summary>
+    public async Task SetExposedAsync(ConnectionProfile profile, bool isExposed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        ConnectionsFile file = await ReadAsync(cancellationToken);
+        List<ConnectionProfile> exposed = [.. file.Exposed.Where(p => !IsSameDatabase(p, profile))];
+        if (isExposed)
+        {
+            exposed.Add(profile);
+        }
+
+        await WriteAsync(file with { Exposed = exposed }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Compares the data source without case, as Windows compares paths.
+    /// </summary>
+    internal static bool IsSameDatabase(ConnectionProfile a, ConnectionProfile b)
+    {
+        return a.ProviderId == b.ProviderId && string.Equals(a.DataSource, b.DataSource, StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<ConnectionsFile> ReadAsync(CancellationToken cancellationToken)
     {
         if (!File.Exists(_path))
@@ -83,8 +126,10 @@ public sealed class ConnectionStore(IAppPaths paths)
             await using FileStream stream = File.OpenRead(_path);
             ConnectionsFile? file = await JsonSerializer.DeserializeAsync(stream, ConnectionsJsonContext.Default.ConnectionsFile, cancellationToken);
 
-            // A file from before the colors has no "colors" list.
-            return file is null ? ConnectionsFile.Empty : file with { Recent = file.Recent ?? [], Colors = file.Colors ?? [] };
+            // A file from an older version has no "colors" or "exposed" list.
+            return file is null
+                ? ConnectionsFile.Empty
+                : file with { Recent = file.Recent ?? [], Colors = file.Colors ?? [], Exposed = file.Exposed ?? [] };
         }
         catch (JsonException)
         {
@@ -111,9 +156,10 @@ public sealed class ConnectionStore(IAppPaths paths)
 /// <summary>
 /// The shape of <c>connections.json</c>.
 /// </summary>
-internal sealed record ConnectionsFile(IReadOnlyList<ConnectionProfile> Recent, IReadOnlyList<ConnectionColorEntry> Colors)
+internal sealed record ConnectionsFile(
+    IReadOnlyList<ConnectionProfile> Recent, IReadOnlyList<ConnectionColorEntry> Colors, IReadOnlyList<ConnectionProfile> Exposed)
 {
-    public static ConnectionsFile Empty { get; } = new([], []);
+    public static ConnectionsFile Empty { get; } = new([], [], []);
 }
 
 /// <summary>

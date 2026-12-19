@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Glance.Core\Glance.Core.csproj" />
     <ProjectReference Include="..\Glance.Providers.Sqlite\Glance.Providers.Sqlite.csproj" />
   </ItemGroup>

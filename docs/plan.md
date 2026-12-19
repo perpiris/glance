@@ -179,12 +179,13 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 - [x] Format SQL in the editor
 
 ### Milestone 5: MCP server + audit log, Agent Activity
-- [ ] `Glance.Mcp` console project using the official C# MCP SDK (`ModelContextProtocol` NuGet; check current version)
-- [ ] Shared connections config read from Core
-- [ ] Tools: `list_connections`, `list_tables`, `describe_table`, `sample_rows`, `run_query`, `get_schema`
-- [ ] Read-only enforced (`Mode=ReadOnly`), row cap, timeout
-- [ ] Audit log with all fields and rules above, from the first version
-- [ ] "Expose to agents" switch per connection
+- [x] `Glance.Mcp` console project using the official C# MCP SDK (`ModelContextProtocol.Core` 2.5.0, see [ADR 0000](adr/0000-solution-structure-and-stack.md))
+- [x] Shared connections config read from Core
+- [x] Tools: `list_connections`, `run_query`
+- [ ] Tools: `list_tables`, `describe_table`, `sample_rows`, `get_schema`
+- [x] Read-only enforced (`Mode=ReadOnly`, and no `ATTACH` or `VACUUM INTO`), row cap, timeout
+- [x] Audit log with all fields and rules above, from the first version (retention and the result preview come later)
+- [x] "Expose to agents" switch per connection
 - [ ] Sample MCP config for Claude Code / VS Code
 - [ ] **Agent Activity view:** timeline by session; filter by agent, connection, status; highlight blocked/failed; click to open the SQL in a tab
 
