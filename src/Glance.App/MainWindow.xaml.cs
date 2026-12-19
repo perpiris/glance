@@ -113,6 +113,14 @@ public sealed partial class MainWindow : Window
             ColorMenu.Items.Add(item);
         }
 
+        ExposeItem.Click += (_, _) =>
+        {
+            if (ViewModel.SelectedTab is { } tab)
+            {
+                _ = ViewModel.SetExposedAsync(tab.Database, ExposeItem.IsChecked);
+            }
+        };
+
         ExitItem.Click += async (_, _) =>
         {
             if (await ViewModel.CloseAllAsync())
@@ -186,7 +194,7 @@ public sealed partial class MainWindow : Window
         CommitItem.Command = tab?.CommitCommand ?? NoTabCommand;
         RollbackItem.Command = tab?.RollbackCommand ?? NoTabCommand;
         ExportDataItem.Command = tab?.ExportDataCommand ?? NoTabCommand;
-        foreach (MenuFlyoutItemBase item in (MenuFlyoutItemBase[])[CloseDatabaseItem, ColorMenu, ManualCommitItem, CloseTabItem, UndoItem, RedoItem, CutItem, CopyItem, PasteItem, SelectAllItem, FormatSqlItem])
+        foreach (MenuFlyoutItemBase item in (MenuFlyoutItemBase[])[CloseDatabaseItem, ColorMenu, ExposeItem, ManualCommitItem, CloseTabItem, UndoItem, RedoItem, CutItem, CopyItem, PasteItem, SelectAllItem, FormatSqlItem])
         {
             item.IsEnabled = tab is not null;
         }
@@ -202,6 +210,7 @@ public sealed partial class MainWindow : Window
     private void UpdateTabMenuState()
     {
         ManualCommitItem.IsChecked = _menuTab?.IsManualCommit == true;
+        ExposeItem.IsChecked = _menuTab?.Database.IsExposed == true;
         foreach (RadioMenuFlyoutItem item in ColorMenu.Items.OfType<RadioMenuFlyoutItem>())
         {
             item.IsChecked = _menuTab is not null && (ConnectionColor)item.Tag == _menuTab.Database.Color;
@@ -425,6 +434,9 @@ public sealed partial class MainWindow : Window
         AddMenuItem(menu, "New query", () => _ = ViewModel.NewTabAsync(database));
         AddMenuItem(menu, "Export schema…", () => _ = ViewModel.ExportSchemaAsync(database));
         menu.Items.Add(CreateColorMenu(database));
+        ToggleMenuFlyoutItem expose = new() { Text = "Expose to agents", IsChecked = database.IsExposed };
+        expose.Click += (_, _) => _ = ViewModel.SetExposedAsync(database, expose.IsChecked);
+        menu.Items.Add(expose);
         menu.Items.Add(new MenuFlyoutSeparator());
         AddMenuItem(menu, "Close database", () => _ = ViewModel.CloseDatabaseAsync(database));
         menu.ShowAt(element, e.GetPosition(element));

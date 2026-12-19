@@ -69,6 +69,7 @@
                             </MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutSubItem x:Name="ColorMenu" Text="Color" />
+                        <ToggleMenuFlyoutItem x:Name="ExposeItem" Text="Expose to agents" ToolTipService.ToolTip="Let coding agents read this database through glance-mcp.exe. Agents cannot change it." />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem x:Name="ExitItem" Text="Exit" />
                     </MenuBarItem>
@@ -230,6 +231,13 @@
                                             Glyph="{x:Bind Icon}" />
                                         <TextBlock Text="{x:Bind Text}" />
                                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail, Mode=OneWay}" />
+                                        <!--  Shows on a database root node that agents can read.  -->
+                                        <FontIcon
+                                            FontSize="12"
+                                            Foreground="{StaticResource IconPurpleBrush}"
+                                            Glyph="&#xE99A;"
+                                            ToolTipService.ToolTip="Agents can read this database"
+                                            Visibility="{x:Bind Database.IsExposed, Mode=OneWay, FallbackValue=Collapsed}" />
                                     </StackPanel>
                                 </TreeViewItem>
                             </DataTemplate>

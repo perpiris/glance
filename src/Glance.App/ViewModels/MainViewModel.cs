@@ -355,6 +355,24 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Lets agents read a database through <c>glance-mcp.exe</c>, or stops it. The connection is read-only for agents.
+    /// </summary>
+    public async Task SetExposedAsync(DatabaseViewModel database, bool isExposed)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        try
+        {
+            await _connectionStore.SetExposedAsync(database.Profile, isExposed, CancellationToken.None);
+            database.IsExposed = isExposed;
+            Status = isExposed ? $"Agents can read {database.Profile.Name} now." : $"Agents cannot read {database.Profile.Name} now.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot save the agent access: {exception.Message}";
+        }
+    }
+
+    /// <summary>
     /// Reads the history for the history list.
     /// </summary>
     public async Task LoadHistoryAsync()
@@ -496,6 +514,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         database.Color = await GetColorAsync(profile);
+        database.IsExposed = await IsExposedAsync(profile);
         database.Filter = TreeSearch;
         _databases.Add(database);
         SchemaNodes.Add(database.Node);
@@ -503,6 +522,19 @@ public sealed class MainViewModel : ObservableObject
         Status = $"{profile.Name}: {database.Node.Children.Sum(folder => folder.Children.Count)} tables and views";
         await AddRecentAsync(profile);
         return database;
+    }
+
+    private async Task<bool> IsExposedAsync(ConnectionProfile profile)
+    {
+        try
+        {
+            return await _connectionStore.IsExposedAsync(profile, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot read the agent access of {profile.Name}: {exception.Message}";
+            return false;
+        }
     }
 
     private async Task<ConnectionColor> GetColorAsync(ConnectionProfile profile)

@@ -28,6 +28,7 @@ Rules:
 
 - `Glance.Core` has no UI types and no Windows-only types (no WinUI, no `Windows.*` APIs). A macOS app can then use it later.
 - `Glance.Mcp` is a separate executable. The agent starts it. It works when the app is closed.
+- `Glance.Core` uses `Microsoft.Data.Sqlite` directly only for `audit.db`, the agent audit log that the app and `glance-mcp.exe` share. The databases of the user always go through a provider.
 - `Glance.slnx` lists the files in `docs/` and the root config files as solution items, so Rider shows them. When you add a file to `docs/`, also add it to `Glance.slnx`.
 
 ## Stack
@@ -41,7 +42,7 @@ Rules:
 | SQLite | `Microsoft.Data.Sqlite` |
 | SQL Server | `Microsoft.Data.SqlClient` |
 | MySQL / MariaDB, PostgreSQL (later) | `MySqlConnector`, `Npgsql` |
-| MCP | `ModelContextProtocol` (official C# SDK) |
+| MCP | `ModelContextProtocol.Core` (official C# SDK, the part without the hosting packages) |
 | Tests | xUnit v3 (`xunit.v3`) on Microsoft.Testing.Platform, set in `global.json`. No `Microsoft.NET.Test.Sdk` and no `xunit.runner.visualstudio` |
 | Package versions | Central package management (`Directory.Packages.props`) |
 
@@ -103,7 +104,9 @@ Repository merge settings:
 
 Use only the packages in the stack table. For everything else, use the .NET base library or write a small class.
 
-A package that a permitted package brings in may be used directly when there is a reason. The SQLite provider calls `sqlite3_complete` from `SQLitePCLRaw`, which comes with `Microsoft.Data.Sqlite`, to split SQL text at the real statement ends.
+A package that a permitted package brings in may be used directly when there is a reason. The SQLite provider calls `sqlite3_complete` from `SQLitePCLRaw`, which comes with `Microsoft.Data.Sqlite`, to split SQL text at the real statement ends. For agent connections it also calls `sqlite3_limit` (0 attached databases, so no `ATTACH` and no `VACUUM INTO`) and `sqlite3_interrupt` (to stop a query at the timeout, because `Microsoft.Data.Sqlite` does not stop a running statement on a cancel).
+
+`glance-mcp.exe` uses `ModelContextProtocol.Core` and not `ModelContextProtocol`. The full package adds `Microsoft.Extensions.Hosting` and finds tools through attributes and reflection. The server has 2 to 6 tools, so it registers them with plain handlers. This keeps it small and safe for Native AOT.
 
 Reason: many packages exist for small things that are easy to write. Each package is a dependency to update, trust and understand, and some use reflection that breaks Native AOT and trimming.
 

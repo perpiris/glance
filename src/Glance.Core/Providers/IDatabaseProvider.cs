@@ -50,6 +50,17 @@ public interface IDatabaseProvider
     bool IsLockError(DbException exception);
 
     /// <summary>
+    /// Returns <see langword="true"/> if the error says that a read-only connection refused a write.
+    /// </summary>
+    bool IsReadOnlyError(DbException exception);
+
+    /// <summary>
+    /// Stops the statement that runs on the connection. Another thread can call it. The statement fails with an error.
+    /// </summary>
+    /// <remarks>Some drivers, for example Microsoft.Data.Sqlite, do not stop a running statement on a cancel.</remarks>
+    void Interrupt(DbConnection connection);
+
+    /// <summary>
     /// Reads the tables and views of an open connection.
     /// </summary>
     Task<DatabaseSchema> GetSchemaAsync(DbConnection connection, CancellationToken cancellationToken);

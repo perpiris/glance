@@ -126,6 +126,29 @@ public sealed class ConnectionStoreTests : IAppPaths, IDisposable
         Assert.Single(await _store.GetRecentAsync(TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task NoConnectionIsExposedUntilTheUserExposesIt()
+    {
+        await _store.AddRecentAsync(Sqlite("a.db"), TestContext.Current.CancellationToken);
+
+        Assert.Empty(await _store.GetExposedAsync(TestContext.Current.CancellationToken));
+        Assert.False(await _store.IsExposedAsync(Sqlite("a.db"), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SetExposedAsyncAddsAndRemovesAConnection()
+    {
+        await _store.SetExposedAsync(Sqlite("a.db"), isExposed: true, TestContext.Current.CancellationToken);
+        await _store.SetExposedAsync(Sqlite("b.db"), isExposed: true, TestContext.Current.CancellationToken);
+        await _store.SetExposedAsync(Sqlite("A.DB"), isExposed: true, TestContext.Current.CancellationToken);
+        await _store.SetExposedAsync(Sqlite("b.db"), isExposed: false, TestContext.Current.CancellationToken);
+
+        IReadOnlyList<ConnectionProfile> exposed = await _store.GetExposedAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(["A.DB"], exposed.Select(p => p.Name));
+        Assert.True(await _store.IsExposedAsync(Sqlite("a.db"), TestContext.Current.CancellationToken));
+        Assert.False(await _store.IsExposedAsync(Sqlite("b.db"), TestContext.Current.CancellationToken));
+    }
+
     private ConnectionProfile Sqlite(string fileName)
     {
         return new ConnectionProfile(fileName, "sqlite", Path.Combine(DataFolder, fileName));

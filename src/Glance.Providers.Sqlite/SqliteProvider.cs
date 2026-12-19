@@ -20,6 +20,35 @@ public sealed class SqliteProvider : IDatabaseProvider
         return exception is SqliteException { SqliteErrorCode: 5 or 6 };
     }
 
+    public bool IsReadOnlyError(DbException exception)
+    {
+        // SQLITE_READONLY: the connection is in read-only mode. SQLITE_ERROR with "too many attached databases": the
+        // read-only connection allows no ATTACH and no VACUUM INTO, see OnReadOnlyConnectionOpened.
+        return exception is SqliteException { SqliteErrorCode: 8 }
+            || (exception is SqliteException { SqliteErrorCode: 1 } && exception.Message.Contains("too many attached databases", StringComparison.Ordinal));
+    }
+
+    public void Interrupt(DbConnection connection)
+    {
+        // The handle is null before the connection opens. sqlite3_interrupt is safe to call from another thread.
+        if (connection is SqliteConnection { Handle: { } handle })
+        {
+            raw.sqlite3_interrupt(handle);
+        }
+    }
+
+    /// <summary>
+    /// <c>Mode=ReadOnly</c> refuses all writes to the database file, but <c>VACUUM INTO</c> writes a copy to a new file,
+    /// and <c>ATTACH</c> opens other files. A limit of 0 attached databases stops both, at the connection level.
+    /// </summary>
+    private static void OnReadOnlyConnectionOpened(object sender, System.Data.StateChangeEventArgs e)
+    {
+        if (e.CurrentState == System.Data.ConnectionState.Open)
+        {
+            raw.sqlite3_limit(((SqliteConnection)sender).Handle, raw.SQLITE_LIMIT_ATTACHED, 0);
+        }
+    }
+
     public DbConnection CreateConnection(ConnectionProfile profile, bool isReadOnly)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -33,7 +62,13 @@ public sealed class SqliteProvider : IDatabaseProvider
             // 30 seconds, and Microsoft.Data.Sqlite waits on the calling thread, so the app would not respond for that long.
             DefaultTimeout = 5,
         };
-        return new SqliteConnection(builder.ConnectionString);
+        SqliteConnection connection = new(builder.ConnectionString);
+        if (isReadOnly)
+        {
+            connection.StateChange += OnReadOnlyConnectionOpened;
+        }
+
+        return connection;
     }
 
     public string QuoteIdentifier(string name)
