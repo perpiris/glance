@@ -167,9 +167,16 @@ Dropped: a warning before `UPDATE` / `DELETE` without `WHERE`. A dialog for each
 
 ### Milestone 4: UI design
 All main parts of the window exist after milestone 3, so the design pass comes here. The Agent Activity view in milestone 5 follows this design.
-- [ ] Window layout, toolbar and status bar
-- [ ] Icons and spacing
-- [ ] Mica background, dark and light theme
+- [x] Window layout, toolbar and status bar
+- [x] Icons and spacing
+- [x] Mica background, dark and light theme
+- [x] Menu bar (Connection, Edit, View, Query), theme choice, panel cards
+- [x] Results grid: lines, header color, yellow NULL cells, rows end at the last column
+- [x] Editor: line numbers, a splitter to change its height
+- [x] A softer light theme and 1 accent color for both themes
+- [x] Autocomplete in the editor: keywords, tables and columns
+- [x] A status bar in each query tab: state, message, transaction, database, rows and time
+- [x] Format SQL in the editor
 
 ### Milestone 5: MCP server + audit log, Agent Activity
 - [ ] `Glance.Mcp` console project using the official C# MCP SDK (`ModelContextProtocol` NuGet; check current version)

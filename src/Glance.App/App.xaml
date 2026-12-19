@@ -8,6 +8,36 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!--  The accent of the app, in place of the Windows accent. An indigo that stands out on the white and gray panels and on the dark ones.  -->
+            <Color x:Key="SystemAccentColor">#5367D6</Color>
+            <Color x:Key="SystemAccentColorLight1">#6F80E0</Color>
+            <Color x:Key="SystemAccentColorLight2">#8E9BE8</Color>
+            <Color x:Key="SystemAccentColorLight3">#B3BCF1</Color>
+            <Color x:Key="SystemAccentColorDark1">#4152B8</Color>
+            <Color x:Key="SystemAccentColorDark2">#323F94</Color>
+            <Color x:Key="SystemAccentColorDark3">#232D6E</Color>
+
+            <!--  The icon colors. Middle tones, so they read on light and on dark backgrounds.  -->
+            <SolidColorBrush x:Key="IconBlueBrush" Color="#3B8EEA" />
+            <SolidColorBrush x:Key="IconGreenBrush" Color="#2EA043" />
+            <SolidColorBrush x:Key="IconRedBrush" Color="#E5484D" />
+            <SolidColorBrush x:Key="IconAmberBrush" Color="#E0A526" />
+            <SolidColorBrush x:Key="IconPurpleBrush" Color="#8B6CEF" />
+            <SolidColorBrush x:Key="IconOrangeBrush" Color="#EB7A34" />
+            <SolidColorBrush x:Key="IconTealBrush" Color="#1FA2A6" />
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default" />
+                <!--  The light theme of Windows is almost white. These grays make the panels and the editor softer.  -->
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#EEEEEE" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#EEEEEE" />
+                    <SolidColorBrush x:Key="TextControlBackground" Color="#F4F4F4" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#F1F1F1" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#F7F7F7" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -8,12 +8,13 @@ using Microsoft.UI.Xaml.Media;
 namespace Glance.App.Controls;
 
 /// <summary>
-/// A thin area at the right edge of a column header. Drag it to change the width of the column.
+/// A thin area at the right edge of a column header or a pane. Drag it to change the width of the column or the pane.
+/// With <see cref="ResizesRows"/>, it is a horizontal bar between 2 rows, and a drag changes the height of a row.
 /// </summary>
 /// <remarks>A <see cref="Grid"/> subclass, because only a subclass can set the cursor (<c>ProtectedCursor</c>).</remarks>
-internal sealed partial class ResizeGrip : Grid
+public sealed partial class ResizeGrip : Grid
 {
-    private double? _startX;
+    private double? _start;
 
     public ResizeGrip()
     {
@@ -25,7 +26,23 @@ internal sealed partial class ResizeGrip : Grid
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
-        PointerCaptureLost += (_, _) => _startX = null;
+        PointerCaptureLost += (_, _) => _start = null;
+    }
+
+    /// <summary>
+    /// <see langword="true"/> for a horizontal bar that changes the height of a row. Set it in XAML.
+    /// </summary>
+    public bool ResizesRows
+    {
+        get;
+        set
+        {
+            field = value;
+            Width = value ? double.NaN : 6;
+            Height = value ? 6 : double.NaN;
+            HorizontalAlignment = value ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+            ProtectedCursor = InputSystemCursor.Create(value ? InputSystemCursorShape.SizeNorthSouth : InputSystemCursorShape.SizeWestEast);
+        }
     }
 
     /// <summary>
@@ -34,14 +51,26 @@ internal sealed partial class ResizeGrip : Grid
     public event EventHandler? DragStarted;
 
     /// <summary>
-    /// Raised while the pointer moves. The value is the horizontal distance since the drag started.
+    /// Raised while the pointer moves. The value is the distance since the drag started: horizontal, or vertical with
+    /// <see cref="ResizesRows"/>.
     /// </summary>
     public event EventHandler<double>? Dragged;
+
+    /// <summary>
+    /// Raised when the user releases the pointer at the end of a drag.
+    /// </summary>
+    public event EventHandler? DragCompleted;
+
+    private double GetPosition(PointerRoutedEventArgs e)
+    {
+        Windows.Foundation.Point position = e.GetCurrentPoint(null).Position;
+        return ResizesRows ? position.Y : position.X;
+    }
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         // The position is relative to the window, because the grip itself moves with the edge of the column.
-        _startX = e.GetCurrentPoint(null).Position.X;
+        _start = GetPosition(e);
         CapturePointer(e.Pointer);
         DragStarted?.Invoke(this, EventArgs.Empty);
         e.Handled = true;
@@ -49,17 +78,22 @@ internal sealed partial class ResizeGrip : Grid
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_startX is { } startX)
+        if (_start is { } start)
         {
-            Dragged?.Invoke(this, e.GetCurrentPoint(null).Position.X - startX);
+            Dragged?.Invoke(this, GetPosition(e) - start);
             e.Handled = true;
         }
     }
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
-        _startX = null;
+        bool wasDragging = _start is not null;
+        _start = null;
         ReleasePointerCapture(e.Pointer);
         e.Handled = true;
+        if (wasDragging)
+        {
+            DragCompleted?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

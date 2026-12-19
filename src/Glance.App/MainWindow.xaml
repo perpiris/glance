@@ -6,88 +6,262 @@
     xmlns:controls="using:Glance.App.Controls"
     xmlns:viewModels="using:Glance.App.ViewModels"
     Title="Glance">
-    <Grid Padding="16" RowSpacing="12">
+    <!--  Windows 11 shows the blurred desktop tint behind the window. Windows 10 keeps a plain background.  -->
+    <Window.SystemBackdrop>
+        <!--  BaseAlt is the stronger tint, so the light theme is less white.  -->
+        <MicaBackdrop Kind="BaseAlt" />
+    </Window.SystemBackdrop>
+
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="28" />
         </Grid.RowDefinitions>
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <SplitButton Command="{x:Bind ViewModel.OpenCommand}" Content="Open database…">
-                <SplitButton.Flyout>
-                    <MenuFlyout x:Name="RecentMenu" />
-                </SplitButton.Flyout>
-            </SplitButton>
-            <Button Command="{x:Bind ViewModel.ExportSchemaCommand}" Content="Export schema…" />
-            <Button Content="History" IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}">
-                <Button.Flyout>
-                    <Flyout x:Name="HistoryFlyout">
-                        <StackPanel Width="520" Spacing="8">
-                            <TextBox PlaceholderText="Search the SQL" Text="{x:Bind ViewModel.HistorySearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                            <ListView
-                                x:Name="HistoryList"
-                                MaxHeight="480"
-                                IsItemClickEnabled="True"
-                                ItemsSource="{x:Bind ViewModel.HistoryItems}"
-                                SelectionMode="None">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="viewModels:HistoryItem">
-                                        <StackPanel Padding="0,6">
-                                            <TextBlock
-                                                FontFamily="Cascadia Mono, Consolas"
-                                                MaxLines="2"
-                                                Text="{x:Bind Sql}"
-                                                TextTrimming="CharacterEllipsis"
-                                                TextWrapping="Wrap" />
-                                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                        </StackPanel>
-                    </Flyout>
-                </Button.Flyout>
-            </Button>
-        </StackPanel>
+        <!--  The menu bar is in the title bar. The TitleBar control lets the user click its content and drag the rest.  -->
+        <TitleBar x:Name="AppTitleBar" Title="Glance">
+            <TitleBar.Content>
+                <MenuBar x:Name="MainMenu">
+                    <FlyoutBase.AttachedFlyout>
+                        <Flyout x:Name="HistoryFlyout" Placement="BottomEdgeAlignedLeft">
+                            <StackPanel Width="520" Spacing="8">
+                                <TextBox PlaceholderText="Search the SQL" Text="{x:Bind ViewModel.HistorySearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <ListView
+                                    x:Name="HistoryList"
+                                    MaxHeight="480"
+                                    IsItemClickEnabled="True"
+                                    ItemsSource="{x:Bind ViewModel.HistoryItems}"
+                                    SelectionMode="None">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="viewModels:HistoryItem">
+                                            <StackPanel Padding="0,6">
+                                                <TextBlock
+                                                    FontFamily="Cascadia Mono, Consolas"
+                                                    MaxLines="2"
+                                                    Text="{x:Bind Sql}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </StackPanel>
+                        </Flyout>
+                    </FlyoutBase.AttachedFlyout>
 
-        <Grid Grid.Row="1" ColumnSpacing="12">
+                    <MenuBarItem Title="Connection">
+                        <MenuFlyoutItem Command="{x:Bind ViewModel.OpenCommand}" Text="Open database…">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconAmberBrush}" Glyph="&#xE8E5;" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="O" Modifiers="Control" />
+                            </MenuFlyoutItem.KeyboardAccelerators>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSubItem x:Name="RecentMenu" Text="Recent" />
+                        <MenuFlyoutItem x:Name="CloseDatabaseItem" Text="Close database" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Command="{x:Bind ViewModel.ExportSchemaCommand}" Text="Export schema…">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xEDE1;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSubItem x:Name="ColorMenu" Text="Color" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="ExitItem" Text="Exit" />
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="Edit">
+                        <MenuFlyoutItem x:Name="UndoItem" KeyboardAcceleratorTextOverride="Ctrl+Z" Text="Undo">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE7A7;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="RedoItem" KeyboardAcceleratorTextOverride="Ctrl+Y" Text="Redo">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE7A6;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="CutItem" KeyboardAcceleratorTextOverride="Ctrl+X" Text="Cut">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE8C6;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="CopyItem" KeyboardAcceleratorTextOverride="Ctrl+C" Text="Copy">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE8C8;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="PasteItem" KeyboardAcceleratorTextOverride="Ctrl+V" Text="Paste">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE77F;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="SelectAllItem" KeyboardAcceleratorTextOverride="Ctrl+A" Text="Select all" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="FormatSqlItem" KeyboardAcceleratorTextOverride="Ctrl+Shift+F" Text="Format SQL">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconTealBrush}" Glyph="&#xE8E4;" Opacity="{x:Bind controls:IconColors.OpacityOf(FormatSqlItem.IsEnabled), Mode=OneWay}" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="View">
+                        <MenuFlyoutSubItem Text="Theme">
+                            <MenuFlyoutSubItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconPurpleBrush}" Glyph="&#xE793;" />
+                            </MenuFlyoutSubItem.Icon>
+                            <RadioMenuFlyoutItem x:Name="SystemThemeItem" GroupName="Theme" Text="System" />
+                            <RadioMenuFlyoutItem x:Name="LightThemeItem" GroupName="Theme" Text="Light" />
+                            <RadioMenuFlyoutItem x:Name="DarkThemeItem" GroupName="Theme" Text="Dark" />
+                        </MenuFlyoutSubItem>
+                        <ToggleMenuFlyoutItem x:Name="SchemaTreeItem" IsChecked="True" Text="Schema tree" />
+                        <MenuFlyoutItem x:Name="HistoryItem" IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" Text="History">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconPurpleBrush}" Glyph="&#xE81C;" Opacity="{x:Bind controls:IconColors.OpacityOf(HistoryItem.IsEnabled), Mode=OneWay}" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="H" Modifiers="Control" />
+                            </MenuFlyoutItem.KeyboardAccelerators>
+                        </MenuFlyoutItem>
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="Query">
+                        <MenuFlyoutItem x:Name="NewQueryItem" IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" Text="New query">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconBlueBrush}" Glyph="&#xE710;" Opacity="{x:Bind controls:IconColors.OpacityOf(NewQueryItem.IsEnabled), Mode=OneWay}" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="T" Modifiers="Control" />
+                            </MenuFlyoutItem.KeyboardAccelerators>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="RunItem" KeyboardAcceleratorTextOverride="Ctrl+Enter" Text="Run">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE768;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="CancelItem" Text="Cancel">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE711;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <ToggleMenuFlyoutItem x:Name="ManualCommitItem" Text="Manual commit" />
+                        <MenuFlyoutItem x:Name="CommitItem" Text="Commit">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE73E;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="RollbackItem" Text="Roll back" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="ExportDataItem" Text="Export data…">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xEDE1;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="CloseTabItem" Text="Close tab">
+                            <MenuFlyoutItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="W" Modifiers="Control" />
+                            </MenuFlyoutItem.KeyboardAccelerators>
+                        </MenuFlyoutItem>
+                    </MenuBarItem>
+                </MenuBar>
+            </TitleBar.Content>
+        </TitleBar>
+
+        <!--  2 cards on the Mica background: the tree pane and the tabs. The splitter is the gap between them.  -->
+        <Grid Grid.Row="1" Padding="8,0,8,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320" />
+                <ColumnDefinition x:Name="TreeColumn" Width="320" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <TreeView x:Name="SchemaTree" ItemsSource="{x:Bind ViewModel.SchemaNodes}">
-                <TreeView.ItemTemplate>
-                    <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
-                        <TreeViewItem
-                            ToolTipService.ToolTip="{x:Bind ToolTip}"
-                            HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
-                            IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
-                            ItemsSource="{x:Bind Children}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <!--  The color of a database root node. Other nodes have no database, so the bar stays collapsed.  -->
-                                <Border
-                                    Width="4"
-                                    Background="{x:Bind controls:ConnectionColors.ToBrush(Database.Color), Mode=OneWay}"
-                                    CornerRadius="2"
-                                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
-                                <TextBlock Text="{x:Bind Text}" />
-                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail}" />
-                            </StackPanel>
-                        </TreeViewItem>
-                    </DataTemplate>
-                </TreeView.ItemTemplate>
-            </TreeView>
+            <Border
+                x:Name="TreeCard"
+                Padding="8"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-            <!--  The default TabView style sets VerticalAlignment to Top, and then the results get only their minimum height.  -->
-            <TabView
-                x:Name="QueryTabs"
-                Grid.Column="1"
-                VerticalAlignment="Stretch"
-                Visibility="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" />
+                    <TextBlock
+                        Margin="4,0,0,0"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="Databases" />
+                    <TextBox
+                        Grid.Row="1"
+                        PlaceholderText="Search tables and views"
+                        Text="{x:Bind ViewModel.TreeSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TreeView
+                        x:Name="SchemaTree"
+                        Grid.Row="2"
+                        ItemsSource="{x:Bind ViewModel.SchemaNodes}">
+                        <TreeView.ItemTemplate>
+                            <DataTemplate x:DataType="viewModels:SchemaNodeViewModel">
+                                <TreeViewItem
+                                    ToolTipService.ToolTip="{x:Bind ToolTip}"
+                                    HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
+                                    IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                                    ItemsSource="{x:Bind Children}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <!--  The color of a database root node. Other nodes have no database, so the bar stays collapsed.  -->
+                                        <Border
+                                            Width="4"
+                                            Background="{x:Bind controls:ConnectionColors.ToBrush(Database.Color), Mode=OneWay}"
+                                            CornerRadius="2"
+                                            Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Database.Color), Mode=OneWay, FallbackValue=Collapsed}" />
+                                        <!--  A node without an icon keeps the space, so the names stay in 1 line.  -->
+                                        <FontIcon
+                                            Width="16"
+                                            FontSize="14"
+                                            Foreground="{x:Bind controls:IconColors.OfSchemaIcon(Icon)}"
+                                            Glyph="{x:Bind Icon}" />
+                                        <TextBlock Text="{x:Bind Text}" />
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail, Mode=OneWay}" />
+                                    </StackPanel>
+                                </TreeViewItem>
+                            </DataTemplate>
+                        </TreeView.ItemTemplate>
+                    </TreeView>
+                </Grid>
+            </Border>
+
+            <!--  Drag it to change the width of the tree pane.  -->
+            <controls:ResizeGrip x:Name="TreeGrip" Grid.Column="1" />
+
+            <Border
+                Grid.Column="2"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <!--  The default TabView style sets VerticalAlignment to Top, and then the results get only their minimum height.  -->
+                <TabView
+                    x:Name="QueryTabs"
+                    VerticalAlignment="Stretch"
+                    Visibility="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" />
+            </Border>
         </Grid>
 
-        <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.Status, Mode=OneWay}" />
+        <!--  The messages of the app. The status of a query is in the status bar of its tab.  -->
+        <TextBlock
+            Grid.Row="2"
+            Padding="16,0"
+            VerticalAlignment="Center"
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+            TextTrimming="CharacterEllipsis" />
     </Grid>
 </Window>

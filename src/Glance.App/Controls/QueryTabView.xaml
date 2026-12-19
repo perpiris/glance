@@ -4,10 +4,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Glance.App.Controls">
-    <Grid Padding="0,12,0,0" RowSpacing="12">
+    <Grid x:Name="Root" Padding="12,8,12,0" RowSpacing="4">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="200" />
+            <RowDefinition x:Name="EditorRow" Height="200" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -15,34 +16,179 @@
         <!--  The color of the database, directly below the tab header, in the top padding of the grid.  -->
         <Border
             Height="4"
-            Margin="0,-12,0,0"
+            Margin="-12,-8,-12,0"
             VerticalAlignment="Top"
             Background="{x:Bind controls:ConnectionColors.ToBrush(Tab.Database.Color), Mode=OneWay}"
             Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Tab.Database.Color), Mode=OneWay}" />
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button
-                Command="{x:Bind Tab.RunCommand}"
-                Content="Run"
-                ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)" />
-            <Button Command="{x:Bind Tab.RunCommand.CancelCommand}" Content="Cancel" />
-            <Button Command="{x:Bind Tab.ExportDataCommand}" Content="Export data…" />
+        <CommandBar HorizontalAlignment="Left" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed">
+            <AppBarButton x:Name="RunButton" Command="{x:Bind Tab.RunCommand}" Label="Run" ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)">
+                <AppBarButton.Icon>
+                    <FontIcon Foreground="{StaticResource IconGreenBrush}" Glyph="&#xE768;" Opacity="{x:Bind controls:IconColors.OpacityOf(RunButton.IsEnabled), Mode=OneWay}" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton x:Name="CancelButton" Command="{x:Bind Tab.RunCommand.CancelCommand}" Label="Cancel">
+                <AppBarButton.Icon>
+                    <FontIcon Foreground="{StaticResource IconRedBrush}" Glyph="&#xE711;" Opacity="{x:Bind controls:IconColors.OpacityOf(CancelButton.IsEnabled), Mode=OneWay}" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton x:Name="ExportButton" Command="{x:Bind Tab.ExportDataCommand}" Label="Export data">
+                <AppBarButton.Icon>
+                    <FontIcon Foreground="{StaticResource IconBlueBrush}" Glyph="&#xEDE1;" Opacity="{x:Bind controls:IconColors.OpacityOf(ExportButton.IsEnabled), Mode=OneWay}" />
+                </AppBarButton.Icon>
+            </AppBarButton>
             <AppBarSeparator />
-            <ToggleButton x:Name="ManualCommitButton" Content="Manual commit" ToolTipService.ToolTip="Keep the changes of the runs in a transaction until Commit or Roll back" />
-            <Button Command="{x:Bind Tab.CommitCommand}" Content="Commit" />
-            <Button Command="{x:Bind Tab.RollbackCommand}" Content="Roll back" />
-        </StackPanel>
+            <AppBarToggleButton x:Name="ManualCommitButton" Label="Manual commit" ToolTipService.ToolTip="Keep the changes of the runs in a transaction until Commit or Roll back">
+                <AppBarToggleButton.Icon>
+                    <FontIcon Foreground="{StaticResource IconAmberBrush}" Glyph="&#xE72E;" />
+                </AppBarToggleButton.Icon>
+            </AppBarToggleButton>
+            <!--  Only in manual-commit mode. In the other mode, each run commits by itself.  -->
+            <AppBarButton x:Name="CommitButton" Command="{x:Bind Tab.CommitCommand}" Label="Commit" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
+                <AppBarButton.Icon>
+                    <FontIcon Foreground="{StaticResource IconGreenBrush}" Glyph="&#xE73E;" Opacity="{x:Bind controls:IconColors.OpacityOf(CommitButton.IsEnabled), Mode=OneWay}" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton x:Name="RollbackButton" Command="{x:Bind Tab.RollbackCommand}" Label="Roll back" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
+                <AppBarButton.Icon>
+                    <FontIcon Foreground="{StaticResource IconOrangeBrush}" Glyph="&#xE7A7;" Opacity="{x:Bind controls:IconColors.OpacityOf(RollbackButton.IsEnabled), Mode=OneWay}" />
+                </AppBarButton.Icon>
+            </AppBarButton>
+        </CommandBar>
 
-        <controls:SqlEditor
-            x:Name="Editor"
-            Grid.Row="1"
-            FontFamily="Cascadia Mono, Consolas"
-            IsSpellCheckEnabled="False"
-            PlaceholderText="SELECT * FROM …"
-            TextWrapping="NoWrap" />
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-        <controls:ResultsView Grid.Row="2" Run="{x:Bind Tab.Run, Mode=OneWay}" />
+            <!--  The line numbers. They follow the vertical scroll position of the editor. The top padding is the border and the padding of the editor.  -->
+            <ScrollViewer
+                x:Name="LineNumberScroll"
+                HorizontalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Hidden"
+                VerticalScrollMode="Disabled">
+                <TextBlock
+                    x:Name="LineNumbers"
+                    MinWidth="32"
+                    Padding="0,7,8,7"
+                    FontFamily="Cascadia Mono, Consolas"
+                    FontSize="14"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    LineHeight="{x:Bind controls:SqlEditor.LineHeight}"
+                    LineStackingStrategy="BlockLineHeight"
+                    Text="1"
+                    TextAlignment="Right" />
+            </ScrollViewer>
 
-        <TextBlock Grid.Row="3" Text="{x:Bind Tab.Status, Mode=OneWay}" />
+            <controls:SqlEditor
+                x:Name="Editor"
+                Grid.Column="1"
+                Padding="8,6,8,6"
+                FontFamily="Cascadia Mono, Consolas"
+                FontSize="14"
+                IsSpellCheckEnabled="False"
+                PlaceholderText="SELECT * FROM …"
+                TextWrapping="NoWrap" />
+        </Grid>
+
+        <!--  Drag it to change the height of the editor.  -->
+        <controls:ResizeGrip x:Name="EditorGrip" Grid.Row="2" ResizesRows="True" />
+
+        <controls:ResultsView Grid.Row="3" Run="{x:Bind Tab.Run, Mode=OneWay}" />
+
+        <!--  The status bar of the query, as in SSMS. The visual states below set its color and its icon.  -->
+        <Grid
+            x:Name="StatusBar"
+            Grid.Row="4"
+            Height="28"
+            Margin="-12,4,-12,0"
+            Padding="12,0"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <FontIcon
+                x:Name="StatusIcon"
+                FontSize="14"
+                Glyph="{x:Bind controls:QueryTabView.IconOf(Tab.StatusKind), Mode=OneWay}" />
+            <TextBlock
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Text="{x:Bind Tab.Status, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                ToolTipService.ToolTip="{x:Bind Tab.Status, Mode=OneWay}" />
+            <Border
+                Grid.Column="2"
+                Padding="8,2"
+                VerticalAlignment="Center"
+                Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                BorderBrush="{ThemeResource SystemFillColorCautionBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Visibility="{x:Bind Tab.IsTransactionOpen, Mode=OneWay}">
+                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Transaction open" />
+            </Border>
+            <StackPanel
+                Grid.Column="3"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="6">
+                <Border
+                    Width="10"
+                    Height="10"
+                    Background="{x:Bind controls:ConnectionColors.ToBrush(Tab.Database.Color), Mode=OneWay}"
+                    CornerRadius="5"
+                    Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Tab.Database.Color), Mode=OneWay}" />
+                <TextBlock Text="{x:Bind Tab.Database.Profile.Name}" ToolTipService.ToolTip="{x:Bind Tab.Database.Profile.DataSource}" />
+            </StackPanel>
+            <TextBlock
+                Grid.Column="4"
+                VerticalAlignment="Center"
+                Text="{x:Bind Tab.RowsText, Mode=OneWay}" />
+            <TextBlock
+                Grid.Column="5"
+                MinWidth="56"
+                VerticalAlignment="Center"
+                Text="{x:Bind Tab.DurationText, Mode=OneWay}"
+                TextAlignment="Right" />
+        </Grid>
+
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="StatusStates">
+                <VisualState x:Name="None" />
+                <VisualState x:Name="Running">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorAttentionBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorAttentionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Success">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorSuccessBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Error">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorCriticalBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Cancelled">
+                    <VisualState.Setters>
+                        <Setter Target="StatusBar.Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />
+                        <Setter Target="StatusIcon.Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
     </Grid>
 </UserControl>

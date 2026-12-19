@@ -6,9 +6,11 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
@@ -24,20 +26,45 @@ namespace Glance.App.Controls;
 /// </remarks>
 public sealed partial class SqlEditor : RichEditBox
 {
+    /// <summary>
+    /// The fixed height of 1 line, in pixels. The line numbers beside the editor use the same height.
+    /// </summary>
+    public const double LineHeight = 19;
+
     private readonly EditHistory _history = new();
     private EditorState _state = new("", 0, 0);
     private bool _isUpdating;
+    private readonly CompletionList _completionList = new();
+    private readonly Popup _completionPopup;
+    private CompletionResult? _completion;
+    private int _completionVersion;
 
     public SqlEditor()
     {
         Document.UndoLimit = 0;
         DisabledFormattingAccelerators = DisabledFormattingAccelerators.All;
+
+        // A fixed line height, so the line numbers stay beside their lines. RichEdit measures it in points.
+        ITextParagraphFormat paragraph = Document.GetDefaultParagraphFormat();
+        paragraph.SetLineSpacing(LineSpacingRule.Exactly, (float)(LineHeight * 0.75));
+        Document.SetDefaultParagraphFormat(paragraph);
+
         TextChanged += OnTextChanged;
         SelectionChanged += OnSelectionChanged;
         Paste += OnPaste;
         PreviewKeyDown += OnPreviewKeyDown;
         ActualThemeChanged += (_, _) => Highlight(_state.Text);
+
+        _completionPopup = new Popup { Child = _completionList };
+        _completionList.ItemClicked += (_, item) => AcceptCompletion(item);
+        CharacterReceived += OnCharacterReceived;
+        LostFocus += (_, _) => CloseCompletion();
     }
+
+    /// <summary>
+    /// Gets the autocomplete of the database. Without it, the editor shows no autocomplete list.
+    /// </summary>
+    public Func<Task<SqlCompletion>>? GetCompletion { get; set; }
 
     /// <summary>
     /// Raised when the text changes, but not for a change of the colors only.
@@ -118,10 +145,43 @@ public sealed partial class SqlEditor : RichEditBox
         }
     }
 
-    private async void OnPaste(object sender, TextControlPasteEventArgs e)
+    /// <summary>
+    /// Undoes the last step, as Ctrl+Z does.
+    /// </summary>
+    public void Undo()
     {
-        // Paste only plain text, without the fonts, colors or pictures of the source.
-        e.Handled = true;
+        if (_history.Undo(_state) is { } state)
+        {
+            Show(state);
+        }
+    }
+
+    /// <summary>
+    /// Does the last undone step again, as Ctrl+Y does.
+    /// </summary>
+    public void Redo()
+    {
+        if (_history.Redo(_state) is { } state)
+        {
+            Show(state);
+        }
+    }
+
+    public void Cut()
+    {
+        Document.Selection.Cut();
+    }
+
+    public void Copy()
+    {
+        Document.Selection.Copy();
+    }
+
+    /// <summary>
+    /// Pastes the text of the clipboard as plain text, as Ctrl+V does.
+    /// </summary>
+    public async Task PasteAsync()
+    {
         DataPackageView content = Clipboard.GetContent();
         if (!content.Contains(StandardDataFormats.Text))
         {
@@ -133,31 +193,176 @@ public sealed partial class SqlEditor : RichEditBox
         Document.Selection.Collapse(false);
     }
 
+    /// <summary>
+    /// Formats the selected text, or all text if nothing is selected, as Ctrl+Shift+F does. Undo restores the old text.
+    /// </summary>
+    public void FormatSql()
+    {
+        bool hasSelection = _state.SelectionLength > 0;
+        int start = hasSelection ? _state.SelectionStart : 0;
+        int length = hasSelection ? _state.SelectionLength : _state.Text.Length;
+        string formatted = SqlFormatter.Format(_state.Text.Substring(start, length));
+        Document.Selection.SetRange(start, start + length);
+        Document.Selection.SetText(TextSetOptions.None, formatted.Replace("\n", "\r", StringComparison.Ordinal));
+        Document.Selection.Collapse(false);
+    }
+
+    public void SelectAllText()
+    {
+        Document.Selection.Expand(TextRangeUnit.Story);
+    }
+
+    private async void OnPaste(object sender, TextControlPasteEventArgs e)
+    {
+        // Paste only plain text, without the fonts, colors or pictures of the source.
+        e.Handled = true;
+        await PasteAsync();
+    }
+
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_completionPopup.IsOpen && HandleCompletionKey(e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (!IsKeyDown(VirtualKey.Control))
         {
             return;
         }
 
-        bool shift = IsKeyDown(VirtualKey.Shift);
-        EditorState? state = e.Key switch
-        {
-            VirtualKey.Z when shift => _history.Redo(_state),
-            VirtualKey.Z => _history.Undo(_state),
-            VirtualKey.Y => _history.Redo(_state),
-            _ => null,
-        };
-
-        if (e.Key is VirtualKey.Z or VirtualKey.Y)
+        if (e.Key == VirtualKey.Space)
         {
             e.Handled = true;
+            _ = UpdateCompletionAsync(explicitly: true);
+            return;
         }
 
-        if (state is { } target)
+        bool shift = IsKeyDown(VirtualKey.Shift);
+        if (e.Key == VirtualKey.F && shift)
         {
-            Show(target);
+            e.Handled = true;
+            FormatSql();
+            return;
         }
+
+        if ((e.Key == VirtualKey.Z && shift) || e.Key == VirtualKey.Y)
+        {
+            e.Handled = true;
+            Redo();
+        }
+        else if (e.Key == VirtualKey.Z)
+        {
+            e.Handled = true;
+            Undo();
+        }
+    }
+
+    /// <summary>
+    /// Handles a key while the autocomplete list is open.
+    /// </summary>
+    /// <returns><see langword="true"/> if the key is for the list and the editor must not get it.</returns>
+    private bool HandleCompletionKey(VirtualKey key)
+    {
+        switch (key)
+        {
+            case VirtualKey.Down:
+                _completionList.MoveSelection(1);
+                return true;
+            case VirtualKey.Up:
+                _completionList.MoveSelection(-1);
+                return true;
+            case VirtualKey.PageDown:
+                _completionList.MoveSelection(8);
+                return true;
+            case VirtualKey.PageUp:
+                _completionList.MoveSelection(-8);
+                return true;
+            case VirtualKey.Enter or VirtualKey.Tab:
+                AcceptCompletion(_completionList.SelectedItem);
+                return true;
+            case VirtualKey.Escape:
+                CloseCompletion();
+                return true;
+            case VirtualKey.Back:
+                // The word gets shorter, so the list changes after the editor removes the character.
+                DispatcherQueue.TryEnqueue(() => _ = UpdateCompletionAsync(explicitly: false));
+                return false;
+            case VirtualKey.Left or VirtualKey.Right or VirtualKey.Home or VirtualKey.End:
+                CloseCompletion();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs args)
+    {
+        char character = args.Character;
+        if (char.IsLetterOrDigit(character) || character is '_' or '.')
+        {
+            // The event comes before the editor adds the character, so the list changes after it.
+            DispatcherQueue.TryEnqueue(() => _ = UpdateCompletionAsync(explicitly: false));
+        }
+        else
+        {
+            CloseCompletion();
+        }
+    }
+
+    private async Task UpdateCompletionAsync(bool explicitly)
+    {
+        if (GetCompletion is not { } getCompletion)
+        {
+            return;
+        }
+
+        // The first call can read the columns of all tables. A newer call or a close makes this one old.
+        int version = ++_completionVersion;
+        SqlCompletion completion = await getCompletion();
+        if (version != _completionVersion)
+        {
+            return;
+        }
+
+        CompletionResult? result = _state.SelectionLength == 0 ? completion.Complete(_state.Text, _state.SelectionStart, explicitly) : null;
+        if (result is null)
+        {
+            CloseCompletion();
+            return;
+        }
+
+        _completion = result;
+        _completionList.RequestedTheme = ActualTheme;
+        _completionList.Show(result.Items);
+
+        // Below the cursor. The popup offsets are relative to the window.
+        Document.Selection.GetRect(PointOptions.ClientCoordinates, out Rect caret, out _);
+        Point position = TransformToVisual(null).TransformPoint(new Point(caret.X, caret.Bottom));
+        _completionPopup.XamlRoot = XamlRoot;
+        _completionPopup.HorizontalOffset = position.X;
+        _completionPopup.VerticalOffset = position.Y + 4;
+        _completionPopup.IsOpen = true;
+    }
+
+    private void AcceptCompletion(CompletionItem? item)
+    {
+        if (item is not null && _completion is { } completion)
+        {
+            Document.Selection.SetRange(completion.Start, _state.SelectionStart);
+            Document.Selection.SetText(TextSetOptions.None, item.InsertText);
+            Document.Selection.Collapse(false);
+        }
+
+        CloseCompletion();
+    }
+
+    private void CloseCompletion()
+    {
+        _completionVersion++;
+        _completion = null;
+        _completionPopup.IsOpen = false;
     }
 
     private void Show(EditorState state)

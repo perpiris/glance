@@ -1,5 +1,6 @@
 using System.Data.Common;
 
+using Glance.Core.Editor;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Schema;
@@ -15,12 +16,17 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly IDatabaseProvider _provider;
 
+    // The folders of the tree (Tables, Views) with all their objects, also the objects that the filter hides.
+    private List<(SchemaNodeViewModel Folder, List<SchemaNodeViewModel> Objects)> _folders = [];
+    private IReadOnlyList<SchemaObject> _objects = [];
+    private Task<SqlCompletion>? _completion;
+
     private DatabaseViewModel(IDatabaseProvider provider, ConnectionProfile profile, DbConnection connection)
     {
         _provider = provider;
         Profile = profile;
         Connection = connection;
-        Node = new SchemaNodeViewModel(profile.Name, "", []) { Database = this, ToolTip = profile.DataSource, IsExpanded = true };
+        Node = new SchemaNodeViewModel(profile.Name, "", []) { Database = this, ToolTip = profile.DataSource, Icon = SchemaIcons.Database, IsExpanded = true };
     }
 
     public ConnectionProfile Profile { get; }
@@ -38,6 +44,19 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
         get;
         set => SetProperty(ref field, value);
     }
+
+    /// <summary>
+    /// The text that the names of the shown tables and views contain. The compare ignores case. Empty shows all.
+    /// </summary>
+    public string Filter
+    {
+        get;
+        set
+        {
+            field = value;
+            ApplyFilter();
+        }
+    } = "";
 
     /// <summary>
     /// The root node of the database in the schema tree.
@@ -85,12 +104,64 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
     public async Task LoadSchemaAsync(CancellationToken cancellationToken)
     {
         DatabaseSchema schema = await _provider.GetSchemaAsync(Connection, cancellationToken);
+        _objects = schema.Objects;
+        // The names changed, so the autocomplete reads them again when it needs them.
+        _completion = null;
+        IReadOnlyList<SchemaNodeViewModel> folders = SchemaTreeBuilder.BuildRoots(
+            schema, o => _provider.GetObjectDetailsAsync(Connection, o, CancellationToken.None));
+        _folders = [.. folders.Select(f => (f, f.Children.ToList()))];
         Node.Children.Clear();
-        foreach (SchemaNodeViewModel node in SchemaTreeBuilder.BuildRoots(
-            schema, o => _provider.GetObjectDetailsAsync(Connection, o, CancellationToken.None)))
+        foreach (SchemaNodeViewModel folder in folders)
         {
-            Node.Children.Add(node);
+            Node.Children.Add(folder);
         }
+
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        foreach ((SchemaNodeViewModel folder, List<SchemaNodeViewModel> objects) in _folders)
+        {
+            List<SchemaNodeViewModel> shown = [.. objects.Where(o => o.Text.Contains(Filter, StringComparison.CurrentCultureIgnoreCase))];
+            folder.Children.Clear();
+            foreach (SchemaNodeViewModel node in shown)
+            {
+                folder.Children.Add(node);
+            }
+
+            folder.Detail = Filter.Length == 0 ? $"{objects.Count}" : $"{shown.Count} of {objects.Count}";
+            if (Filter.Length > 0 && shown.Count > 0)
+            {
+                folder.IsExpanded = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the autocomplete for this database. The first call reads the columns of all tables and views.
+    /// </summary>
+    public Task<SqlCompletion> GetCompletionAsync()
+    {
+        return _completion ??= ReadCompletionAsync();
+    }
+
+    private async Task<SqlCompletion> ReadCompletionAsync()
+    {
+        Dictionary<string, IReadOnlyList<ColumnInfo>> columns = new(StringComparer.OrdinalIgnoreCase);
+        foreach (SchemaObject schemaObject in _objects)
+        {
+            try
+            {
+                columns[schemaObject.Name] = (await _provider.GetObjectDetailsAsync(Connection, schemaObject, CancellationToken.None)).Columns;
+            }
+            catch (DbException)
+            {
+                // An object that cannot be read, for example a view of a missing table, gets no column suggestions.
+            }
+        }
+
+        return new SqlCompletion(_objects, columns);
     }
 
     public async ValueTask DisposeAsync()

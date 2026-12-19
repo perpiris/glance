@@ -41,9 +41,18 @@ public sealed class SchemaNodeViewModel : ObservableObject
     /// <summary>
     /// Secondary text after <see cref="Text"/>, for example the data type of a column.
     /// </summary>
-    public string Detail { get; }
+    public string Detail
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
 
     public ObservableCollection<SchemaNodeViewModel> Children { get; }
+
+    /// <summary>
+    /// The glyph of the icon before the text (see <see cref="SchemaIcons"/>), or empty for no icon.
+    /// </summary>
+    public string Icon { get; init; } = "";
 
     /// <summary>
     /// The table or view of this node, or <see langword="null"/> for a folder, a column or an index.
@@ -60,7 +69,11 @@ public sealed class SchemaNodeViewModel : ObservableObject
     /// </summary>
     public string? ToolTip { get; init; }
 
-    public bool IsExpanded { get; set; }
+    public bool IsExpanded
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
 
     /// <summary>
     /// <see langword="true"/> until the children of a node with a loader are loaded.

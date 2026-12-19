@@ -1,9 +1,11 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Windows.Input;
 
 using Glance.App.Controls;
 using Glance.App.ViewModels;
 using Glance.Core.History;
+using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Settings;
 using Glance.Providers.Sqlite;
@@ -11,18 +13,30 @@ using Glance.Providers.Sqlite;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
-
-using Windows.System;
 
 namespace Glance.App;
 
 public sealed partial class MainWindow : Window
 {
+    private const double MinTreeWidth = 180;
+    private const double MaxTreeWidth = 800;
+
+    // The Query menu items use the commands of the selected tab. Without a tab, they use this one, which is disabled.
+    private static readonly ICommand NoTabCommand = new RelayCommand(() => { }, () => false);
+
+    private readonly SettingsStore _settingsStore;
+    private AppSettings _settings = AppSettings.Default;
+    private bool _canClose;
+    private double _treeWidthAtDragStart;
+    private QueryTabViewModel? _menuTab;
+
     public MainWindow()
     {
         AppPaths paths = new();
+        _settingsStore = new SettingsStore(paths);
         ViewModel = new MainViewModel(
             new SqliteProvider(),
             new ConnectionStore(paths),
@@ -31,38 +45,249 @@ public sealed partial class MainWindow : Window
             PickSaveFileAsync,
             AskToEndTransactionAsync);
         InitializeComponent();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
 
         // Connected here and not in XAML: on a clean checkout, `dotnet format` runs before the XAML compiler
         // creates the connection code, and then reports the handlers as unused (IDE0051).
         SchemaTree.Expanding += OnSchemaTreeExpanding;
         SchemaTree.DoubleTapped += OnSchemaTreeDoubleTapped;
         SchemaTree.RightTapped += OnSchemaTreeRightTapped;
-        RecentMenu.Opening += OnRecentMenuOpening;
+        TreeGrip.DragStarted += (_, _) => _treeWidthAtDragStart = TreeColumn.ActualWidth;
+        TreeGrip.Dragged += (_, distance) => TreeColumn.Width = new GridLength(ClampTreeWidth(_treeWidthAtDragStart + distance));
+        TreeGrip.DragCompleted += (_, _) => SaveSettings(_settings with { TreeWidth = TreeColumn.ActualWidth });
         HistoryFlyout.Opening += (_, _) => _ = ViewModel.LoadHistoryAsync();
         HistoryList.ItemClick += OnHistoryItemClick;
         QueryTabs.AddTabButtonClick += (_, _) => _ = ViewModel.NewTabAsync();
         QueryTabs.TabCloseRequested += (sender, args) => _ = ViewModel.CloseTabAsync((QueryTabViewModel)args.Tab.Tag);
         QueryTabs.SelectionChanged += (_, _) => ViewModel.SelectedTab = (QueryTabs.SelectedItem as TabViewItem)?.Tag as QueryTabViewModel;
-        AddShortcut(VirtualKey.T, () => _ = ViewModel.NewTabAsync());
-        AddShortcut(VirtualKey.W, () =>
+        ConnectMenu();
+
+        // The tab items are made in code, so each tab keeps its editor and its results while another tab is selected.
+        ViewModel.Tabs.CollectionChanged += OnTabsChanged;
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.RecentConnections.CollectionChanged += (_, _) => ShowRecent();
+        AppWindow.Closing += OnAppWindowClosing;
+
+        ShowRecent();
+        ShowTabMenu();
+        _ = ViewModel.LoadRecentAsync();
+        _ = LoadSettingsAsync();
+    }
+
+    public MainViewModel ViewModel { get; }
+
+    private QueryTabView? SelectedTabView => (QueryTabs.SelectedItem as TabViewItem)?.Content as QueryTabView;
+
+    private static double ClampTreeWidth(double width)
+    {
+        return Math.Clamp(width, MinTreeWidth, MaxTreeWidth);
+    }
+
+    private static void AddMenuItem(MenuFlyout menu, string text, Action action)
+    {
+        MenuFlyoutItem item = new() { Text = text };
+        item.Click += (_, _) => action();
+        menu.Items.Add(item);
+    }
+
+    private void ConnectMenu()
+    {
+        CloseDatabaseItem.Click += (_, _) =>
+        {
+            if (ViewModel.SelectedTab is { } tab)
+            {
+                _ = ViewModel.CloseDatabaseAsync(tab.Database);
+            }
+        };
+        foreach (ConnectionColor color in Enum.GetValues<ConnectionColor>())
+        {
+            RadioMenuFlyoutItem item = new() { Text = color.ToString(), Tag = color, GroupName = "Color" };
+            item.Click += (_, _) =>
+            {
+                if (ViewModel.SelectedTab is { } tab)
+                {
+                    _ = ViewModel.SetColorAsync(tab.Database, color);
+                }
+            };
+            ColorMenu.Items.Add(item);
+        }
+
+        ExitItem.Click += async (_, _) =>
+        {
+            if (await ViewModel.CloseAllAsync())
+            {
+                _canClose = true;
+                Close();
+            }
+        };
+
+        // The Edit menu acts on the editor of the selected tab.
+        UndoItem.Click += (_, _) => SelectedTabView?.SqlEditor.Undo();
+        RedoItem.Click += (_, _) => SelectedTabView?.SqlEditor.Redo();
+        CutItem.Click += (_, _) => SelectedTabView?.SqlEditor.Cut();
+        CopyItem.Click += (_, _) => SelectedTabView?.SqlEditor.Copy();
+        PasteItem.Click += (_, _) =>
+        {
+            if (SelectedTabView is { } view)
+            {
+                _ = view.SqlEditor.PasteAsync();
+            }
+        };
+        SelectAllItem.Click += (_, _) => SelectedTabView?.SqlEditor.SelectAllText();
+        FormatSqlItem.Click += (_, _) => SelectedTabView?.SqlEditor.FormatSql();
+
+        SystemThemeItem.Click += (_, _) => SetTheme(AppTheme.System);
+        LightThemeItem.Click += (_, _) => SetTheme(AppTheme.Light);
+        DarkThemeItem.Click += (_, _) => SetTheme(AppTheme.Dark);
+        SchemaTreeItem.Click += (_, _) => ShowTree(SchemaTreeItem.IsChecked);
+        HistoryItem.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(MainMenu);
+
+        NewQueryItem.Click += (_, _) => _ = ViewModel.NewTabAsync();
+        ManualCommitItem.Click += async (_, _) =>
+        {
+            if (ViewModel.SelectedTab is { } tab)
+            {
+                // The item changes its state on the click. If the user cancels the question, it goes back.
+                await tab.SetManualCommitAsync(ManualCommitItem.IsChecked);
+                ManualCommitItem.IsChecked = tab.IsManualCommit;
+            }
+        };
+        CloseTabItem.Click += (_, _) =>
         {
             if (ViewModel.SelectedTab is { } tab)
             {
                 _ = ViewModel.CloseTabAsync(tab);
             }
-        });
-
-        // The tab items are made in code, so each tab keeps its editor and its results while another tab is selected.
-        ViewModel.Tabs.CollectionChanged += OnTabsChanged;
-        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-        AppWindow.Closing += OnAppWindowClosing;
-
-        _ = ViewModel.LoadRecentAsync();
+        };
     }
 
-    private bool _canClose;
+    /// <summary>
+    /// Connects the Query menu and the Color menu to the selected tab and its database.
+    /// </summary>
+    private void ShowTabMenu()
+    {
+        if (_menuTab is not null)
+        {
+            _menuTab.PropertyChanged -= OnMenuTabPropertyChanged;
+            _menuTab.Database.PropertyChanged -= OnMenuTabPropertyChanged;
+        }
 
-    public MainViewModel ViewModel { get; }
+        QueryTabViewModel? tab = ViewModel.SelectedTab;
+        _menuTab = tab;
+        if (tab is not null)
+        {
+            tab.PropertyChanged += OnMenuTabPropertyChanged;
+            tab.Database.PropertyChanged += OnMenuTabPropertyChanged;
+        }
+
+        RunItem.Command = tab?.RunCommand ?? NoTabCommand;
+        CancelItem.Command = tab?.RunCommand.CancelCommand ?? NoTabCommand;
+        CommitItem.Command = tab?.CommitCommand ?? NoTabCommand;
+        RollbackItem.Command = tab?.RollbackCommand ?? NoTabCommand;
+        ExportDataItem.Command = tab?.ExportDataCommand ?? NoTabCommand;
+        foreach (MenuFlyoutItemBase item in (MenuFlyoutItemBase[])[CloseDatabaseItem, ColorMenu, ManualCommitItem, CloseTabItem, UndoItem, RedoItem, CutItem, CopyItem, PasteItem, SelectAllItem, FormatSqlItem])
+        {
+            item.IsEnabled = tab is not null;
+        }
+
+        UpdateTabMenuState();
+    }
+
+    private void OnMenuTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        UpdateTabMenuState();
+    }
+
+    private void UpdateTabMenuState()
+    {
+        ManualCommitItem.IsChecked = _menuTab?.IsManualCommit == true;
+        foreach (RadioMenuFlyoutItem item in ColorMenu.Items.OfType<RadioMenuFlyoutItem>())
+        {
+            item.IsChecked = _menuTab is not null && (ConnectionColor)item.Tag == _menuTab.Database.Color;
+        }
+    }
+
+    private void ShowRecent()
+    {
+        // A MenuFlyoutSubItem has no ItemsSource, so the items are made again when the list changes.
+        RecentMenu.Items.Clear();
+        foreach (ConnectionProfile profile in ViewModel.RecentConnections)
+        {
+            MenuFlyoutItem item = new() { Text = profile.Name };
+            ToolTipService.SetToolTip(item, profile.DataSource);
+            item.Click += (_, _) => _ = ViewModel.OpenRecentAsync(profile);
+            RecentMenu.Items.Add(item);
+        }
+
+        if (RecentMenu.Items.Count == 0)
+        {
+            RecentMenu.Items.Add(new MenuFlyoutItem { Text = "No recent files", IsEnabled = false });
+        }
+    }
+
+    private void ShowTree(bool isVisible)
+    {
+        TreeCard.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
+        TreeGrip.Visibility = TreeCard.Visibility;
+        TreeColumn.Width = isVisible ? new GridLength(ClampTreeWidth(_settings.TreeWidth)) : new GridLength(0);
+    }
+
+    private void SetTheme(AppTheme theme)
+    {
+        ApplyTheme(theme);
+        SaveSettings(_settings with { Theme = theme });
+    }
+
+    private void ApplyTheme(AppTheme theme)
+    {
+        ((FrameworkElement)Content).RequestedTheme = theme switch
+        {
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
+
+        // The minimize, maximize and close buttons are drawn by Windows, so they need the theme too.
+        AppWindow.TitleBar.PreferredTheme = theme switch
+        {
+            AppTheme.Light => TitleBarTheme.Light,
+            AppTheme.Dark => TitleBarTheme.Dark,
+            _ => TitleBarTheme.UseDefaultAppMode,
+        };
+
+        SystemThemeItem.IsChecked = theme == AppTheme.System;
+        LightThemeItem.IsChecked = theme == AppTheme.Light;
+        DarkThemeItem.IsChecked = theme == AppTheme.Dark;
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        try
+        {
+            _settings = await _settingsStore.GetAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The app starts with the default settings.
+        }
+
+        TreeColumn.Width = new GridLength(ClampTreeWidth(_settings.TreeWidth));
+        ApplyTheme(_settings.Theme);
+    }
+
+    private async void SaveSettings(AppSettings settings)
+    {
+        _settings = settings;
+        try
+        {
+            await _settingsStore.SaveAsync(settings, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The next change saves the settings again. They are not important enough for an error.
+        }
+    }
 
     private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
@@ -85,6 +310,8 @@ public sealed partial class MainWindow : Window
         ContentDialog dialog = new()
         {
             XamlRoot = Content.XamlRoot,
+            // A dialog is not part of the window content, so it does not get the theme of the window by itself.
+            RequestedTheme = ((FrameworkElement)Content).ActualTheme,
             Title = $"Commit the changes in {tabHeader}?",
             Content = "The tab has a transaction that is not committed. Roll back undoes all of its changes.",
             PrimaryButtonText = "Commit",
@@ -97,17 +324,6 @@ public sealed partial class MainWindow : Window
             ContentDialogResult.Secondary => TransactionChoice.Rollback,
             _ => TransactionChoice.Cancel,
         };
-    }
-
-    private void AddShortcut(VirtualKey key, Action action)
-    {
-        KeyboardAccelerator accelerator = new() { Key = key, Modifiers = VirtualKeyModifiers.Control };
-        accelerator.Invoked += (_, args) =>
-        {
-            args.Handled = true;
-            action();
-        };
-        QueryTabs.KeyboardAccelerators.Add(accelerator);
     }
 
     private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -133,6 +349,7 @@ public sealed partial class MainWindow : Window
         if (e.PropertyName == nameof(MainViewModel.SelectedTab))
         {
             QueryTabs.SelectedItem = QueryTabs.TabItems.OfType<TabViewItem>().FirstOrDefault(i => i.Tag == ViewModel.SelectedTab);
+            ShowTabMenu();
         }
     }
 
@@ -175,24 +392,6 @@ public sealed partial class MainWindow : Window
 
         PickFileResult? result = await picker.PickSaveFileAsync();
         return result?.Path;
-    }
-
-    private void OnRecentMenuOpening(object? sender, object e)
-    {
-        // A MenuFlyout has no ItemsSource, so the items are made each time the menu opens.
-        RecentMenu.Items.Clear();
-        foreach (ConnectionProfile profile in ViewModel.RecentConnections)
-        {
-            MenuFlyoutItem item = new() { Text = profile.Name };
-            ToolTipService.SetToolTip(item, profile.DataSource);
-            item.Click += (_, _) => _ = ViewModel.OpenRecentAsync(profile);
-            RecentMenu.Items.Add(item);
-        }
-
-        if (RecentMenu.Items.Count == 0)
-        {
-            RecentMenu.Items.Add(new MenuFlyoutItem { Text = "No recent files", IsEnabled = false });
-        }
     }
 
     private void OnSchemaTreeExpanding(TreeView sender, TreeViewExpandingEventArgs args)
@@ -242,12 +441,5 @@ public sealed partial class MainWindow : Window
         }
 
         return colors;
-    }
-
-    private static void AddMenuItem(MenuFlyout menu, string text, Action action)
-    {
-        MenuFlyoutItem item = new() { Text = text };
-        item.Click += (_, _) => action();
-        menu.Items.Add(item);
     }
 }
