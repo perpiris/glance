@@ -176,7 +176,7 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 - [x] A softer light theme and 1 accent color for both themes
 - [x] Autocomplete in the editor: keywords, tables and columns
 - [x] A status bar in each query tab: state, message, transaction, database, rows and time
-- [ ] Format SQL in the editor
+- [x] Format SQL in the editor
 
 ### Milestone 5: MCP server + audit log, Agent Activity
 - [ ] `Glance.Mcp` console project using the official C# MCP SDK (`ModelContextProtocol` NuGet; check current version)

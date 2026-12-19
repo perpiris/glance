@@ -35,7 +35,7 @@
                         </Grid.ColumnDefinitions>
                         <FontIcon
                             FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Foreground="{x:Bind controls:IconColors.OfCompletion(Kind)}"
                             Glyph="{x:Bind controls:CompletionList.IconOf(Kind)}" />
                         <TextBlock
                             Grid.Column="1"

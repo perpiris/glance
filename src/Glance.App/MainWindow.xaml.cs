@@ -135,6 +135,7 @@ public sealed partial class MainWindow : Window
             }
         };
         SelectAllItem.Click += (_, _) => SelectedTabView?.SqlEditor.SelectAllText();
+        FormatSqlItem.Click += (_, _) => SelectedTabView?.SqlEditor.FormatSql();
 
         SystemThemeItem.Click += (_, _) => SetTheme(AppTheme.System);
         LightThemeItem.Click += (_, _) => SetTheme(AppTheme.Light);
@@ -185,7 +186,7 @@ public sealed partial class MainWindow : Window
         CommitItem.Command = tab?.CommitCommand ?? NoTabCommand;
         RollbackItem.Command = tab?.RollbackCommand ?? NoTabCommand;
         ExportDataItem.Command = tab?.ExportDataCommand ?? NoTabCommand;
-        foreach (MenuFlyoutItemBase item in (MenuFlyoutItemBase[])[CloseDatabaseItem, ColorMenu, ManualCommitItem, CloseTabItem, UndoItem, RedoItem, CutItem, CopyItem, PasteItem, SelectAllItem])
+        foreach (MenuFlyoutItemBase item in (MenuFlyoutItemBase[])[CloseDatabaseItem, ColorMenu, ManualCommitItem, CloseTabItem, UndoItem, RedoItem, CutItem, CopyItem, PasteItem, SelectAllItem, FormatSqlItem])
         {
             item.IsEnabled = tab is not null;
         }

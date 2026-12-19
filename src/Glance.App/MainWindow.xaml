@@ -54,7 +54,7 @@
                     <MenuBarItem Title="Connection">
                         <MenuFlyoutItem Command="{x:Bind ViewModel.OpenCommand}" Text="Open database…">
                             <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE8E5;" />
+                                <FontIcon Foreground="{StaticResource IconAmberBrush}" Glyph="&#xE8E5;" />
                             </MenuFlyoutItem.Icon>
                             <MenuFlyoutItem.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="O" Modifiers="Control" />
@@ -101,12 +101,18 @@
                             </MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutItem x:Name="SelectAllItem" KeyboardAcceleratorTextOverride="Ctrl+A" Text="Select all" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="FormatSqlItem" KeyboardAcceleratorTextOverride="Ctrl+Shift+F" Text="Format SQL">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconTealBrush}" Glyph="&#xE8E4;" Opacity="{x:Bind controls:IconColors.OpacityOf(FormatSqlItem.IsEnabled), Mode=OneWay}" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                     </MenuBarItem>
 
                     <MenuBarItem Title="View">
                         <MenuFlyoutSubItem Text="Theme">
                             <MenuFlyoutSubItem.Icon>
-                                <FontIcon Glyph="&#xE793;" />
+                                <FontIcon Foreground="{StaticResource IconPurpleBrush}" Glyph="&#xE793;" />
                             </MenuFlyoutSubItem.Icon>
                             <RadioMenuFlyoutItem x:Name="SystemThemeItem" GroupName="Theme" Text="System" />
                             <RadioMenuFlyoutItem x:Name="LightThemeItem" GroupName="Theme" Text="Light" />
@@ -115,7 +121,7 @@
                         <ToggleMenuFlyoutItem x:Name="SchemaTreeItem" IsChecked="True" Text="Schema tree" />
                         <MenuFlyoutItem x:Name="HistoryItem" IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" Text="History">
                             <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE81C;" />
+                                <FontIcon Foreground="{StaticResource IconPurpleBrush}" Glyph="&#xE81C;" Opacity="{x:Bind controls:IconColors.OpacityOf(HistoryItem.IsEnabled), Mode=OneWay}" />
                             </MenuFlyoutItem.Icon>
                             <MenuFlyoutItem.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="H" Modifiers="Control" />
@@ -126,7 +132,7 @@
                     <MenuBarItem Title="Query">
                         <MenuFlyoutItem x:Name="NewQueryItem" IsEnabled="{x:Bind ViewModel.IsDatabaseOpen, Mode=OneWay}" Text="New query">
                             <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE710;" />
+                                <FontIcon Foreground="{StaticResource IconBlueBrush}" Glyph="&#xE710;" Opacity="{x:Bind controls:IconColors.OpacityOf(NewQueryItem.IsEnabled), Mode=OneWay}" />
                             </MenuFlyoutItem.Icon>
                             <MenuFlyoutItem.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="T" Modifiers="Control" />
@@ -220,7 +226,7 @@
                                         <FontIcon
                                             Width="16"
                                             FontSize="14"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Foreground="{x:Bind controls:IconColors.OfSchemaIcon(Icon)}"
                                             Glyph="{x:Bind Icon}" />
                                         <TextBlock Text="{x:Bind Text}" />
                                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Detail, Mode=OneWay}" />

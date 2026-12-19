@@ -22,36 +22,36 @@
             Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Tab.Database.Color), Mode=OneWay}" />
 
         <CommandBar HorizontalAlignment="Left" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed">
-            <AppBarButton Command="{x:Bind Tab.RunCommand}" Label="Run" ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)">
+            <AppBarButton x:Name="RunButton" Command="{x:Bind Tab.RunCommand}" Label="Run" ToolTipService.ToolTip="Run the selection, or all text if nothing is selected (Ctrl+Enter)">
                 <AppBarButton.Icon>
-                    <FontIcon Glyph="&#xE768;" />
+                    <FontIcon Foreground="{StaticResource IconGreenBrush}" Glyph="&#xE768;" Opacity="{x:Bind controls:IconColors.OpacityOf(RunButton.IsEnabled), Mode=OneWay}" />
                 </AppBarButton.Icon>
             </AppBarButton>
-            <AppBarButton Command="{x:Bind Tab.RunCommand.CancelCommand}" Label="Cancel">
+            <AppBarButton x:Name="CancelButton" Command="{x:Bind Tab.RunCommand.CancelCommand}" Label="Cancel">
                 <AppBarButton.Icon>
-                    <FontIcon Glyph="&#xE711;" />
+                    <FontIcon Foreground="{StaticResource IconRedBrush}" Glyph="&#xE711;" Opacity="{x:Bind controls:IconColors.OpacityOf(CancelButton.IsEnabled), Mode=OneWay}" />
                 </AppBarButton.Icon>
             </AppBarButton>
-            <AppBarButton Command="{x:Bind Tab.ExportDataCommand}" Label="Export data">
+            <AppBarButton x:Name="ExportButton" Command="{x:Bind Tab.ExportDataCommand}" Label="Export data">
                 <AppBarButton.Icon>
-                    <FontIcon Glyph="&#xEDE1;" />
+                    <FontIcon Foreground="{StaticResource IconBlueBrush}" Glyph="&#xEDE1;" Opacity="{x:Bind controls:IconColors.OpacityOf(ExportButton.IsEnabled), Mode=OneWay}" />
                 </AppBarButton.Icon>
             </AppBarButton>
             <AppBarSeparator />
             <AppBarToggleButton x:Name="ManualCommitButton" Label="Manual commit" ToolTipService.ToolTip="Keep the changes of the runs in a transaction until Commit or Roll back">
                 <AppBarToggleButton.Icon>
-                    <FontIcon Glyph="&#xE72E;" />
+                    <FontIcon Foreground="{StaticResource IconAmberBrush}" Glyph="&#xE72E;" />
                 </AppBarToggleButton.Icon>
             </AppBarToggleButton>
             <!--  Only in manual-commit mode. In the other mode, each run commits by itself.  -->
-            <AppBarButton Command="{x:Bind Tab.CommitCommand}" Label="Commit" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
+            <AppBarButton x:Name="CommitButton" Command="{x:Bind Tab.CommitCommand}" Label="Commit" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
                 <AppBarButton.Icon>
-                    <FontIcon Glyph="&#xE73E;" />
+                    <FontIcon Foreground="{StaticResource IconGreenBrush}" Glyph="&#xE73E;" Opacity="{x:Bind controls:IconColors.OpacityOf(CommitButton.IsEnabled), Mode=OneWay}" />
                 </AppBarButton.Icon>
             </AppBarButton>
-            <AppBarButton Command="{x:Bind Tab.RollbackCommand}" Label="Roll back" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
+            <AppBarButton x:Name="RollbackButton" Command="{x:Bind Tab.RollbackCommand}" Label="Roll back" Visibility="{x:Bind Tab.IsManualCommit, Mode=OneWay}">
                 <AppBarButton.Icon>
-                    <FontIcon Glyph="&#xE7A7;" />
+                    <FontIcon Foreground="{StaticResource IconOrangeBrush}" Glyph="&#xE7A7;" Opacity="{x:Bind controls:IconColors.OpacityOf(RollbackButton.IsEnabled), Mode=OneWay}" />
                 </AppBarButton.Icon>
             </AppBarButton>
         </CommandBar>

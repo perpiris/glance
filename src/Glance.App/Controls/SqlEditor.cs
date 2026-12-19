@@ -193,6 +193,20 @@ public sealed partial class SqlEditor : RichEditBox
         Document.Selection.Collapse(false);
     }
 
+    /// <summary>
+    /// Formats the selected text, or all text if nothing is selected, as Ctrl+Shift+F does. Undo restores the old text.
+    /// </summary>
+    public void FormatSql()
+    {
+        bool hasSelection = _state.SelectionLength > 0;
+        int start = hasSelection ? _state.SelectionStart : 0;
+        int length = hasSelection ? _state.SelectionLength : _state.Text.Length;
+        string formatted = SqlFormatter.Format(_state.Text.Substring(start, length));
+        Document.Selection.SetRange(start, start + length);
+        Document.Selection.SetText(TextSetOptions.None, formatted.Replace("\n", "\r", StringComparison.Ordinal));
+        Document.Selection.Collapse(false);
+    }
+
     public void SelectAllText()
     {
         Document.Selection.Expand(TextRangeUnit.Story);
@@ -226,6 +240,13 @@ public sealed partial class SqlEditor : RichEditBox
         }
 
         bool shift = IsKeyDown(VirtualKey.Shift);
+        if (e.Key == VirtualKey.F && shift)
+        {
+            e.Handled = true;
+            FormatSql();
+            return;
+        }
+
         if ((e.Key == VirtualKey.Z && shift) || e.Key == VirtualKey.Y)
         {
             e.Handled = true;
