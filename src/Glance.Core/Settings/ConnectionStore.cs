@@ -6,7 +6,7 @@ using Glance.Core.Providers;
 namespace Glance.Core.Settings;
 
 /// <summary>
-/// Reads and writes <c>connections.json</c> in <see cref="IAppPaths.DataFolder"/>.
+/// Reads and writes <c>connections.json</c> in <see cref="IAppPaths.DataFolder"/>: the recent connections and the colors.
 /// </summary>
 public sealed class ConnectionStore(IAppPaths paths)
 {
@@ -22,8 +22,7 @@ public sealed class ConnectionStore(IAppPaths paths)
     /// </summary>
     public async Task<IReadOnlyList<ConnectionProfile>> GetRecentAsync(CancellationToken cancellationToken)
     {
-        ConnectionsFile? file = await ReadAsync(cancellationToken);
-        return file?.Recent ?? [];
+        return (await ReadAsync(cancellationToken)).Recent;
     }
 
     /// <summary>
@@ -34,32 +33,63 @@ public sealed class ConnectionStore(IAppPaths paths)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        IReadOnlyList<ConnectionProfile> recent = await GetRecentAsync(cancellationToken);
+        ConnectionsFile file = await ReadAsync(cancellationToken);
         List<ConnectionProfile> updated =
         [
             profile,
-            .. recent.Where(p => p.ProviderId != profile.ProviderId || p.DataSource != profile.DataSource).Take(MaxRecent - 1),
+            .. file.Recent.Where(p => p.ProviderId != profile.ProviderId || p.DataSource != profile.DataSource).Take(MaxRecent - 1),
         ];
-        await WriteAsync(new ConnectionsFile(updated), cancellationToken);
+        await WriteAsync(file with { Recent = updated }, cancellationToken);
         return updated;
     }
 
-    private async Task<ConnectionsFile?> ReadAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Returns the color of a connection, or <see cref="ConnectionColor.None"/>.
+    /// </summary>
+    public async Task<ConnectionColor> GetColorAsync(ConnectionProfile profile, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ConnectionsFile file = await ReadAsync(cancellationToken);
+        return file.Colors.FirstOrDefault(c => c.IsFor(profile))?.Color ?? ConnectionColor.None;
+    }
+
+    /// <summary>
+    /// Saves the color of a connection. <see cref="ConnectionColor.None"/> removes it.
+    /// </summary>
+    /// <remarks>The colors are not part of the recent list, so a connection keeps its color when it leaves that list.</remarks>
+    public async Task SetColorAsync(ConnectionProfile profile, ConnectionColor color, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        ConnectionsFile file = await ReadAsync(cancellationToken);
+        List<ConnectionColorEntry> colors = [.. file.Colors.Where(c => !c.IsFor(profile))];
+        if (color != ConnectionColor.None)
+        {
+            colors.Add(new ConnectionColorEntry(profile.ProviderId, profile.DataSource, color));
+        }
+
+        await WriteAsync(file with { Colors = colors }, cancellationToken);
+    }
+
+    private async Task<ConnectionsFile> ReadAsync(CancellationToken cancellationToken)
     {
         if (!File.Exists(_path))
         {
-            return null;
+            return ConnectionsFile.Empty;
         }
 
         try
         {
             await using FileStream stream = File.OpenRead(_path);
-            return await JsonSerializer.DeserializeAsync(stream, ConnectionsJsonContext.Default.ConnectionsFile, cancellationToken);
+            ConnectionsFile? file = await JsonSerializer.DeserializeAsync(stream, ConnectionsJsonContext.Default.ConnectionsFile, cancellationToken);
+
+            // A file from before the colors has no "colors" list.
+            return file is null ? ConnectionsFile.Empty : file with { Recent = file.Recent ?? [], Colors = file.Colors ?? [] };
         }
         catch (JsonException)
         {
             // A file that was changed by hand and is not valid. The next write replaces it.
-            return null;
+            return ConnectionsFile.Empty;
         }
     }
 
@@ -81,8 +111,22 @@ public sealed class ConnectionStore(IAppPaths paths)
 /// <summary>
 /// The shape of <c>connections.json</c>.
 /// </summary>
-internal sealed record ConnectionsFile(IReadOnlyList<ConnectionProfile> Recent);
+internal sealed record ConnectionsFile(IReadOnlyList<ConnectionProfile> Recent, IReadOnlyList<ConnectionColorEntry> Colors)
+{
+    public static ConnectionsFile Empty { get; } = new([], []);
+}
 
-[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+/// <summary>
+/// The color of 1 connection. The file compares the data source without case, as Windows compares paths.
+/// </summary>
+internal sealed record ConnectionColorEntry(string ProviderId, string DataSource, ConnectionColor Color)
+{
+    public bool IsFor(ConnectionProfile profile)
+    {
+        return ProviderId == profile.ProviderId && string.Equals(DataSource, profile.DataSource, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(ConnectionsFile))]
 internal sealed partial class ConnectionsJsonContext : JsonSerializerContext;

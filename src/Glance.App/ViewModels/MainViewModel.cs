@@ -320,6 +320,23 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Sets the color of a database and saves it. A failure to save does not stop the user, so it only shows in the status line.
+    /// </summary>
+    public async Task SetColorAsync(DatabaseViewModel database, ConnectionColor color)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        database.Color = color;
+        try
+        {
+            await _connectionStore.SetColorAsync(database.Profile, color, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot save the color: {exception.Message}";
+        }
+    }
+
+    /// <summary>
     /// Reads the history for the history list.
     /// </summary>
     public async Task LoadHistoryAsync()
@@ -460,12 +477,26 @@ public sealed class MainViewModel : ObservableObject
             return null;
         }
 
+        database.Color = await GetColorAsync(profile);
         _databases.Add(database);
         SchemaNodes.Add(database.Node);
         OnPropertyChanged(nameof(IsDatabaseOpen));
         Status = $"{profile.Name}: {database.Node.Children.Sum(folder => folder.Children.Count)} tables and views";
         await AddRecentAsync(profile);
         return database;
+    }
+
+    private async Task<ConnectionColor> GetColorAsync(ConnectionProfile profile)
+    {
+        try
+        {
+            return await _connectionStore.GetColorAsync(profile, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot read the color of {profile.Name}: {exception.Message}";
+            return ConnectionColor.None;
+        }
     }
 
     /// <summary>

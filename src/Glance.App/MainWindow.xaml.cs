@@ -225,9 +225,23 @@ public sealed partial class MainWindow : Window
         MenuFlyout menu = new();
         AddMenuItem(menu, "New query", () => _ = ViewModel.NewTabAsync(database));
         AddMenuItem(menu, "Export schema…", () => _ = ViewModel.ExportSchemaAsync(database));
+        menu.Items.Add(CreateColorMenu(database));
         menu.Items.Add(new MenuFlyoutSeparator());
         AddMenuItem(menu, "Close database", () => _ = ViewModel.CloseDatabaseAsync(database));
         menu.ShowAt(element, e.GetPosition(element));
+    }
+
+    private MenuFlyoutSubItem CreateColorMenu(DatabaseViewModel database)
+    {
+        MenuFlyoutSubItem colors = new() { Text = "Color" };
+        foreach (ConnectionColor color in Enum.GetValues<ConnectionColor>())
+        {
+            RadioMenuFlyoutItem item = new() { Text = color.ToString(), IsChecked = color == database.Color };
+            item.Click += (_, _) => _ = ViewModel.SetColorAsync(database, color);
+            colors.Items.Add(item);
+        }
+
+        return colors;
     }
 
     private static void AddMenuItem(MenuFlyout menu, string text, Action action)

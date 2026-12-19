@@ -1,7 +1,9 @@
 using System.Data.Common;
 
+using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Schema;
+using Glance.Core.Settings;
 
 namespace Glance.App.ViewModels;
 
@@ -9,7 +11,7 @@ namespace Glance.App.ViewModels;
 /// 1 open database: its profile, the connection that reads its schema, and its root node in the schema tree.
 /// The query tabs of the database have their own connections.
 /// </summary>
-public sealed class DatabaseViewModel : IAsyncDisposable
+public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly IDatabaseProvider _provider;
 
@@ -27,6 +29,15 @@ public sealed class DatabaseViewModel : IAsyncDisposable
     /// The connection for the schema tree and the schema export.
     /// </summary>
     public DbConnection Connection { get; }
+
+    /// <summary>
+    /// The color of the database in the tree and in its tabs.
+    /// </summary>
+    public ConnectionColor Color
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
 
     /// <summary>
     /// The root node of the database in the schema tree.

@@ -12,6 +12,14 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!--  The color of the database, directly below the tab header, in the top padding of the grid.  -->
+        <Border
+            Height="4"
+            Margin="0,-12,0,0"
+            VerticalAlignment="Top"
+            Background="{x:Bind controls:ConnectionColors.ToBrush(Tab.Database.Color), Mode=OneWay}"
+            Visibility="{x:Bind controls:ConnectionColors.ToVisibility(Tab.Database.Color), Mode=OneWay}" />
+
         <StackPanel Orientation="Horizontal" Spacing="8">
             <Button
                 Command="{x:Bind Tab.RunCommand}"
