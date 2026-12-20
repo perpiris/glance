@@ -71,6 +71,12 @@ public sealed class SqliteProvider : IDatabaseProvider
         return connection;
     }
 
+    public Task VerifyReadOnlyAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        // Mode=ReadOnly makes SQLite refuse every write, so the connection has nothing to check.
+        return Task.CompletedTask;
+    }
+
     public string QuoteIdentifier(string name)
     {
         ArgumentNullException.ThrowIfNull(name);

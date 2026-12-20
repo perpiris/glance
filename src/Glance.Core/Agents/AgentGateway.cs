@@ -14,7 +14,8 @@ namespace Glance.Core.Agents;
 /// </summary>
 /// <remarks>
 /// Agents see only the connections that the user exposed in the app. All connections are read-only at the connection
-/// level: the provider makes the database engine refuse writes. Nothing here checks the SQL text for writes.
+/// level: the provider makes the database engine refuse writes, with a read-only mode (SQLite) or with a login that has
+/// only read permissions (SQL Server). Nothing here checks the SQL text for writes.
 /// </remarks>
 public sealed class AgentGateway(
     ConnectionStore connections, IReadOnlyList<IDatabaseProvider> providers, AuditLog audit, AgentLimits limits, TimeProvider time)
@@ -68,9 +69,14 @@ public sealed class AgentGateway(
     /// <summary>
     /// Returns the columns, foreign keys, indexes and triggers of a table or view.
     /// </summary>
+    /// <param name="caller">The agent and the session.</param>
+    /// <param name="connectionName">A name from <see cref="ListConnectionsAsync"/>.</param>
+    /// <param name="schemaName">The schema from <see cref="ListTablesAsync"/>, or empty for a database without schemas.</param>
+    /// <param name="tableName">A name from <see cref="ListTablesAsync"/>.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
     /// <exception cref="AgentException">The connection is not exposed, or the table does not exist.</exception>
     public async Task<(SchemaObject Object, ObjectDetails Details)> DescribeTableAsync(
-        AgentCaller caller, string connectionName, string tableName, CancellationToken cancellationToken)
+        AgentCaller caller, string connectionName, string schemaName, string tableName, CancellationToken cancellationToken)
     {
         return await AuditAsync(
             new AuditStart(time.GetUtcNow(), caller, DescribeTableTool, connectionName, null, null),
@@ -80,7 +86,7 @@ public sealed class AgentGateway(
                     connectionName,
                     async (provider, connection, token) =>
                     {
-                        SchemaObject table = await FindTableAsync(provider, connection, tableName, token);
+                        SchemaObject table = await FindTableAsync(provider, connection, schemaName, tableName, token);
                         return (table, await provider.GetObjectDetailsAsync(connection, table, token));
                     },
                     cancellationToken);
@@ -94,17 +100,18 @@ public sealed class AgentGateway(
     /// </summary>
     /// <param name="caller">The agent and the session.</param>
     /// <param name="connectionName">A name from <see cref="ListConnectionsAsync"/>.</param>
+    /// <param name="schemaName">The schema from <see cref="ListTablesAsync"/>, or empty for a database without schemas.</param>
     /// <param name="tableName">A name from <see cref="ListTablesAsync"/>.</param>
     /// <param name="count">The number of rows, from 1 to <see cref="AgentLimits.MaxRows"/>.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <exception cref="AgentException">The call is not valid, or the query failed or ran too long.</exception>
     public async Task<AgentQueryResult> SampleRowsAsync(
-        AgentCaller caller, string connectionName, string tableName, int count, CancellationToken cancellationToken)
+        AgentCaller caller, string connectionName, string schemaName, string tableName, int count, CancellationToken cancellationToken)
     {
         // The log keeps the SQL that runs. Only the quote of the name is needed for it, and no database access.
         (string Name, ConnectionProfile Profile)? exposed = await TryFindConnectionAsync(connectionName, cancellationToken);
         string? sql = exposed is { } found && FindProvider(found.Profile) is { } quoting
-            ? $"SELECT * FROM {quoting.QuoteIdentifier(tableName)}"
+            ? $"SELECT * FROM {QuoteName(quoting, schemaName, tableName)}"
             : null;
         return await AuditAsync(
             new AuditStart(time.GetUtcNow(), caller, SampleRowsTool, connectionName, sql, null),
@@ -120,7 +127,7 @@ public sealed class AgentGateway(
                     async (provider, connection, token) =>
                     {
                         // The name must be a real table or view, so the error is clear when it is not.
-                        await FindTableAsync(provider, connection, tableName, token);
+                        await FindTableAsync(provider, connection, schemaName, tableName, token);
                         return await ReadAsync(connection, sql!, count, token);
                     },
                     cancellationToken);
@@ -240,7 +247,7 @@ public sealed class AgentGateway(
 
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limits.Timeout);
-        await using DbConnection connection = provider.CreateConnection(profile, isReadOnly: true);
+        await using DbConnection connection = CreateReadOnlyConnection(provider, profile);
 
         // Some drivers, for example Microsoft.Data.Sqlite, run a query on the calling thread and do not stop it on a
         // cancel. Task.Run keeps the MCP server free to read the next message, and Interrupt stops the statement, so the
@@ -249,6 +256,9 @@ public sealed class AgentGateway(
             async () =>
             {
                 await connection.OpenAsync(timeout.Token);
+
+                // Before each call, because the permissions of a login can change after the user exposed the database.
+                await provider.VerifyReadOnlyAsync(connection, timeout.Token);
                 return await work(provider, connection, timeout.Token);
             },
             CancellationToken.None);
@@ -264,6 +274,10 @@ public sealed class AgentGateway(
         catch (Exception exception) when (exception is OperationCanceledException or DbException && timeout.IsCancellationRequested)
         {
             throw new AgentException(AuditStatus.Timeout, $"The call ran longer than {limits.Timeout.TotalSeconds:0} seconds and was stopped.");
+        }
+        catch (ReadOnlyAccessException exception)
+        {
+            throw new AgentException(AuditStatus.Blocked, $"Blocked: {exception.Message}");
         }
         catch (DbException exception) when (provider.IsReadOnlyError(exception))
         {
@@ -293,16 +307,50 @@ public sealed class AgentGateway(
         return new AgentQueryResult(reader.Columns, rows, isTruncated);
     }
 
+    private static DbConnection CreateReadOnlyConnection(IDatabaseProvider provider, ConnectionProfile profile)
+    {
+        try
+        {
+            return provider.CreateConnection(profile, isReadOnly: true);
+        }
+        catch (ReadOnlyAccessException exception)
+        {
+            throw new AgentException(AuditStatus.Blocked, $"Blocked: {exception.Message}");
+        }
+    }
+
+    // The SQL must name the same object that FindTableAsync finds, so the schema is a separate argument and is never
+    // read from a name with a dot.
+    private static string QuoteName(IDatabaseProvider provider, string schemaName, string tableName)
+    {
+        string name = provider.QuoteIdentifier(tableName);
+        return schemaName.Length > 0 ? $"{provider.QuoteIdentifier(schemaName)}.{name}" : name;
+    }
+
     /// <summary>
-    /// Finds a table or view by its exact name, or else by its name without case.
+    /// Finds a table or view by its exact schema and name, or else by its schema and name without case. An empty schema
+    /// finds only objects without a schema, as in SQLite.
     /// </summary>
     private static async Task<SchemaObject> FindTableAsync(
-        IDatabaseProvider provider, DbConnection connection, string tableName, CancellationToken cancellationToken)
+        IDatabaseProvider provider, DbConnection connection, string schemaName, string tableName, CancellationToken cancellationToken)
     {
         IReadOnlyList<SchemaObject> objects = (await provider.GetSchemaAsync(connection, cancellationToken)).Objects;
-        return objects.FirstOrDefault(o => o.Name == tableName)
-            ?? objects.FirstOrDefault(o => string.Equals(o.Name, tableName, StringComparison.OrdinalIgnoreCase))
-            ?? throw new AgentException($"The database has no table or view with the name '{tableName}'. Call {ListTablesTool} for the names.");
+        string? schema = schemaName.Length > 0 ? schemaName : null;
+        SchemaObject? found = objects.FirstOrDefault(o => o.Schema == schema && o.Name == tableName)
+            ?? objects.FirstOrDefault(o => string.Equals(o.Schema, schema, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(o.Name, tableName, StringComparison.OrdinalIgnoreCase));
+        if (found is not null)
+        {
+            return found;
+        }
+
+        // The agent left out the schema of a database that has schemas.
+        List<string> schemas = [.. objects
+            .Where(o => o.Schema is not null && string.Equals(o.Name, tableName, StringComparison.OrdinalIgnoreCase))
+            .Select(o => o.Schema!)];
+        return schema is null && schemas.Count > 0
+            ? throw new AgentException($"Give the schema of '{tableName}' too. The database has it in the schema {string.Join(", ", schemas)}.")
+            : throw new AgentException($"The database has no table or view with the name '{tableName}'. Call {ListTablesTool} for the names.");
     }
 
     private IDatabaseProvider? FindProvider(ConnectionProfile profile)

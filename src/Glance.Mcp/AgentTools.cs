@@ -17,7 +17,8 @@ internal static class AgentTools
         """;
 
     private const string TableProperty = """
-        "table": { "type": "string", "description": "A table or view name from list_tables." }
+        "table": { "type": "string", "description": "A table or view name from list_tables, without the schema." },
+        "schema": { "type": "string", "description": "The schema of the table from list_tables, for example dbo. Leave it out if list_tables gives no schema, as for SQLite." }
         """;
 
     public static IList<Tool> All { get; } =
@@ -30,7 +31,7 @@ internal static class AgentTools
         CreateTool(
             AgentGateway.ListTablesTool,
             "List tables",
-            "Returns the tables and views of a database, with their kind.",
+            "Returns the tables and views of a database, with their kind, and their schema if the database has schemas.",
             $$"""{"type":"object","properties":{ {{ConnectionProperty}} },"required":["connection"]}"""),
         CreateTool(
             AgentGateway.DescribeTableTool,
@@ -70,7 +71,7 @@ internal static class AgentTools
               "type": "object",
               "properties": {
                 {{ConnectionProperty}},
-                "sql": { "type": "string", "description": "1 SQL statement in the dialect of the database, for example SQLite." },
+                "sql": { "type": "string", "description": "1 SQL statement in the dialect of the database, for example SQLite or T-SQL for SQL Server." },
                 "purpose": { "type": "string", "description": "Why you run this query, in 1 sentence. The user reads it in the audit log." }
               },
               "required": ["connection", "sql", "purpose"]
@@ -92,6 +93,7 @@ internal static class AgentTools
                 AgentGateway.SampleRowsTool => AgentJson.WriteQueryResult(await gateway.SampleRowsAsync(
                     caller,
                     GetString(request, "connection"),
+                    GetString(request, "schema"),
                     GetString(request, "table"),
                     GetCount(request),
                     cancellationToken)),
@@ -116,7 +118,7 @@ internal static class AgentTools
         AgentGateway gateway, AgentCaller caller, CallToolRequestParams request, CancellationToken cancellationToken)
     {
         (SchemaObject table, ObjectDetails details) = await gateway.DescribeTableAsync(
-            caller, GetString(request, "connection"), GetString(request, "table"), cancellationToken);
+            caller, GetString(request, "connection"), GetString(request, "schema"), GetString(request, "table"), cancellationToken);
         return AgentJson.WriteTable(table, details);
     }
 

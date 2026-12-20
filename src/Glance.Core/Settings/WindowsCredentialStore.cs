@@ -1,16 +1,21 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 using Glance.Core.Providers;
-using Glance.Core.Settings;
 
-namespace Glance.App;
+namespace Glance.Core.Settings;
 
 /// <summary>
 /// Keeps the passwords in the Windows Credential Manager, as generic credentials of the current Windows user.
-/// The target name is <c>Glance:{provider}:{data source}</c>. The data source has no password in it.
+/// The app and <c>glance-mcp.exe</c> both use it, so it is in Core. A macOS app uses another <see cref="ICredentialStore"/>.
 /// </summary>
-internal sealed class WindowsCredentialStore : ICredentialStore
+/// <remarks>
+/// The target name is <c>Glance:{provider}:{data source}</c> for the password of the user, and
+/// <c>Glance:agent:{provider}:{data source}</c> for the agent login. The data source has no password in it.
+/// </remarks>
+[SupportedOSPlatform("windows")]
+public sealed class WindowsCredentialStore : ICredentialStore
 {
     private const int GenericCredential = 1;
     private const int PersistLocalMachine = 2;
@@ -19,7 +24,54 @@ internal sealed class WindowsCredentialStore : ICredentialStore
     public string? GetPassword(ConnectionProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        if (!CredRead(TargetOf(profile), GenericCredential, 0, out IntPtr pointer))
+        return Read(TargetOf(profile))?.Password;
+    }
+
+    public void SavePassword(ConnectionProfile profile, string password)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(password);
+        Write(TargetOf(profile), profile.Name, password);
+    }
+
+    public void DeletePassword(ConnectionProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        Delete(TargetOf(profile));
+    }
+
+    public AgentLogin? GetAgentLogin(ConnectionProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return Read(AgentTargetOf(profile)) is { } credential ? new AgentLogin(credential.UserName, credential.Password) : null;
+    }
+
+    public void SaveAgentLogin(ConnectionProfile profile, AgentLogin login)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(login);
+        Write(AgentTargetOf(profile), login.Login, login.Password);
+    }
+
+    public void DeleteAgentLogin(ConnectionProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        Delete(AgentTargetOf(profile));
+    }
+
+    private static string TargetOf(ConnectionProfile profile)
+    {
+        return $"Glance:{profile.ProviderId}:{profile.DataSource}";
+    }
+
+    private static string AgentTargetOf(ConnectionProfile profile)
+    {
+        return $"Glance:agent:{profile.ProviderId}:{profile.DataSource}";
+    }
+
+    private static (string UserName, string Password)? Read(string target)
+    {
+        if (!CredRead(target, GenericCredential, 0, out IntPtr pointer))
         {
             return Marshal.GetLastPInvokeError() == ErrorNotFound ? null : throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
@@ -27,7 +79,9 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         try
         {
             Credential credential = Marshal.PtrToStructure<Credential>(pointer);
-            return Marshal.PtrToStringUni(credential.CredentialBlob, credential.CredentialBlobSize / sizeof(char));
+            return (
+                Marshal.PtrToStringUni(credential.UserName) ?? "",
+                Marshal.PtrToStringUni(credential.CredentialBlob, credential.CredentialBlobSize / sizeof(char)));
         }
         finally
         {
@@ -35,12 +89,10 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         }
     }
 
-    public void SavePassword(ConnectionProfile profile, string password)
+    private static void Write(string targetName, string userNameText, string password)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        ArgumentNullException.ThrowIfNull(password);
-        IntPtr target = Marshal.StringToCoTaskMemUni(TargetOf(profile));
-        IntPtr userName = Marshal.StringToCoTaskMemUni(profile.Name);
+        IntPtr target = Marshal.StringToCoTaskMemUni(targetName);
+        IntPtr userName = Marshal.StringToCoTaskMemUni(userNameText);
         IntPtr blob = Marshal.StringToCoTaskMemUni(password);
         try
         {
@@ -67,18 +119,12 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         }
     }
 
-    public void DeletePassword(ConnectionProfile profile)
+    private static void Delete(string target)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        if (!CredDelete(TargetOf(profile), GenericCredential, 0) && Marshal.GetLastPInvokeError() != ErrorNotFound)
+        if (!CredDelete(target, GenericCredential, 0) && Marshal.GetLastPInvokeError() != ErrorNotFound)
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
-    }
-
-    private static string TargetOf(ConnectionProfile profile)
-    {
-        return $"Glance:{profile.ProviderId}:{profile.DataSource}";
     }
 
     [DllImport("advapi32.dll", EntryPoint = "CredReadW", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]

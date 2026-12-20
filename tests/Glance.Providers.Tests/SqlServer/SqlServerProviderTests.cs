@@ -276,9 +276,24 @@ public class SqlServerProviderTests
     }
 
     [Fact]
-    public void CreateConnectionRefusesAReadOnlyConnection()
+    public void CreateConnectionRefusesAReadOnlyConnectionWithoutAnAgentLogin()
     {
-        Assert.Throws<NotSupportedException>(() => _provider.CreateConnection(SqlServerTestServer.Sample, isReadOnly: true));
+        Assert.Throws<ReadOnlyAccessException>(() => _provider.CreateConnection(SqlServerTestServer.Sample, isReadOnly: true));
+    }
+
+    [Fact]
+    public void CreateConnectionUsesTheAgentLoginForAReadOnlyConnection()
+    {
+        MemoryCredentialStore credentials = new();
+        credentials.SavePassword(SqlServerTestServer.Sample, "password-of-the-user");
+        credentials.SaveAgentLogin(SqlServerTestServer.Sample, SqlServerTestServer.Agent);
+
+        using DbConnection connection = new SqlServerProvider(credentials).CreateConnection(SqlServerTestServer.Sample, isReadOnly: true);
+
+        SqlConnectionStringBuilder builder = new(connection.ConnectionString);
+        Assert.Equal(SqlServerTestServer.Agent.Login, builder.UserID);
+        Assert.Equal(SqlServerTestServer.Agent.Password, builder.Password);
+        Assert.False(builder.IntegratedSecurity);
     }
 
     [Fact]
@@ -339,11 +354,12 @@ public class SqlServerProviderTests
 }
 
 /// <summary>
-/// Keeps the passwords in memory, in place of the Windows Credential Manager.
+/// Keeps the passwords and agent logins in memory, in place of the Windows Credential Manager.
 /// </summary>
 internal sealed class MemoryCredentialStore : ICredentialStore
 {
     private readonly Dictionary<ConnectionProfile, string> _passwords = [];
+    private readonly Dictionary<ConnectionProfile, AgentLogin> _agentLogins = [];
 
     public string? GetPassword(ConnectionProfile profile)
     {
@@ -358,5 +374,20 @@ internal sealed class MemoryCredentialStore : ICredentialStore
     public void DeletePassword(ConnectionProfile profile)
     {
         _passwords.Remove(profile);
+    }
+
+    public AgentLogin? GetAgentLogin(ConnectionProfile profile)
+    {
+        return _agentLogins.GetValueOrDefault(profile);
+    }
+
+    public void SaveAgentLogin(ConnectionProfile profile, AgentLogin login)
+    {
+        _agentLogins[profile] = login;
+    }
+
+    public void DeleteAgentLogin(ConnectionProfile profile)
+    {
+        _agentLogins.Remove(profile);
     }
 }

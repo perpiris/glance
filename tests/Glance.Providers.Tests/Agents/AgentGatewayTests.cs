@@ -193,7 +193,7 @@ public sealed class AgentGatewayTests : IAppPaths, IDisposable
     {
         await _store.SetExposedAsync(_chinook, isExposed: true, Token);
 
-        (SchemaObject table, ObjectDetails details) = await CreateGateway().DescribeTableAsync(Caller, "chinook.db", "ALBUMS", Token);
+        (SchemaObject table, ObjectDetails details) = await CreateGateway().DescribeTableAsync(Caller, "chinook.db", "", "ALBUMS", Token);
 
         Assert.Equal("albums", table.Name);
         Assert.Equal(["AlbumId", "Title", "ArtistId"], details.Columns.Select(c => c.Name));
@@ -206,7 +206,7 @@ public sealed class AgentGatewayTests : IAppPaths, IDisposable
         await _store.SetExposedAsync(_chinook, isExposed: true, Token);
 
         AgentException exception = await Assert.ThrowsAsync<AgentException>(
-            () => CreateGateway().DescribeTableAsync(Caller, "chinook.db", "nothing", Token));
+            () => CreateGateway().DescribeTableAsync(Caller, "chinook.db", "", "nothing", Token));
 
         Assert.Contains(AgentGateway.ListTablesTool, exception.Message, StringComparison.Ordinal);
         Assert.Equal(AuditStatus.Error, Assert.Single(await _audit.GetRecentAsync(10, Token)).Outcome?.Status);
@@ -217,7 +217,7 @@ public sealed class AgentGatewayTests : IAppPaths, IDisposable
     {
         await _store.SetExposedAsync(_chinook, isExposed: true, Token);
 
-        AgentQueryResult result = await CreateGateway().SampleRowsAsync(Caller, "chinook.db", "genres", 3, Token);
+        AgentQueryResult result = await CreateGateway().SampleRowsAsync(Caller, "chinook.db", "", "genres", 3, Token);
 
         Assert.Equal(3, result.Rows.Count);
         Assert.True(result.IsTruncated);
@@ -233,7 +233,7 @@ public sealed class AgentGatewayTests : IAppPaths, IDisposable
     {
         await _store.SetExposedAsync(_chinook, isExposed: true, Token);
 
-        await Assert.ThrowsAsync<AgentException>(() => CreateGateway().SampleRowsAsync(Caller, "chinook.db", "genres", count, Token));
+        await Assert.ThrowsAsync<AgentException>(() => CreateGateway().SampleRowsAsync(Caller, "chinook.db", "", "genres", count, Token));
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public sealed class AgentGatewayTests : IAppPaths, IDisposable
         await _store.SetExposedAsync(_chinook, isExposed: true, Token);
 
         AgentException exception = await Assert.ThrowsAsync<AgentException>(
-            () => CreateGateway().SampleRowsAsync(Caller, "chinook.db", "genres; DELETE FROM genres", 3, Token));
+            () => CreateGateway().SampleRowsAsync(Caller, "chinook.db", "", "genres; DELETE FROM genres", 3, Token));
 
         Assert.Equal(AuditStatus.Error, exception.Status);
         Assert.Equal("SELECT * FROM \"genres; DELETE FROM genres\"", Assert.Single(await _audit.GetRecentAsync(10, Token)).Start.SqlText);

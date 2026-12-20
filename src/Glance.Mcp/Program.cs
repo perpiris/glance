@@ -2,6 +2,7 @@ using Glance.Core.Agents;
 using Glance.Core.Settings;
 using Glance.Mcp;
 using Glance.Providers.Sqlite;
+using Glance.Providers.SqlServer;
 
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -9,7 +10,11 @@ using ModelContextProtocol.Server;
 // glance-mcp.exe: the MCP server that a coding agent starts. It talks MCP on stdin and stdout, so it must write nothing
 // else to stdout. It reads the exposed connections from the files of the Glance app and works when the app is closed.
 AppPaths paths = new();
-AgentGateway gateway = new(new ConnectionStore(paths), [new SqliteProvider()], new AuditLog(paths), AgentLimits.Default, TimeProvider.System);
+
+// The agent logins for SQL Server are in the Windows Credential Manager. Without it, SQL Server connections are refused.
+ICredentialStore? credentials = OperatingSystem.IsWindows() ? new WindowsCredentialStore() : null;
+AgentGateway gateway = new(
+    new ConnectionStore(paths), [new SqliteProvider(), new SqlServerProvider(credentials)], new AuditLog(paths), AgentLimits.Default, TimeProvider.System);
 
 // 1 process serves 1 agent session over stdio, so 1 id for each process.
 string sessionId = Guid.NewGuid().ToString("N");

@@ -31,7 +31,8 @@ public static class AgentJson
     }
 
     /// <summary>
-    /// Writes <c>{"tables":[{"name":…,"kind":"Table"}, …]}</c>.
+    /// Writes <c>{"tables":[{"name":…,"schema":…,"kind":"Table"}, …]}</c>. <c>schema</c> is left out for a database
+    /// without schemas, for example SQLite.
     /// </summary>
     public static string WriteTables(IReadOnlyList<SchemaObject> objects)
     {
@@ -43,6 +44,11 @@ public static class AgentJson
             {
                 writer.WriteStartObject();
                 writer.WriteString("name", schemaObject.Name);
+                if (schemaObject.Schema is { } schema)
+                {
+                    writer.WriteString("schema", schema);
+                }
+
                 writer.WriteString("kind", schemaObject.Kind.ToString());
                 writer.WriteEndObject();
             }
@@ -60,7 +66,7 @@ public static class AgentJson
         ArgumentNullException.ThrowIfNull(schemaObject);
         ArgumentNullException.ThrowIfNull(details);
         return JsonSerializer.Serialize(
-            new JsonSchemaObject(schemaObject.Name, schemaObject.Kind, details.Columns, details.ForeignKeys, details.Indexes, details.Triggers),
+            new JsonSchemaObject(schemaObject.Name, schemaObject.Schema, schemaObject.Kind, details.Columns, details.ForeignKeys, details.Indexes, details.Triggers),
             SchemaJsonContext.Default.JsonSchemaObject);
     }
 

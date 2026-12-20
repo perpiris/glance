@@ -36,12 +36,6 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
     public IDatabaseProvider Provider { get; }
 
     /// <summary>
-    /// <see langword="true"/> if agents can get access to the database. Only SQLite has a read-only connection now:
-    /// agent access to SQL Server needs a read-only login.
-    /// </summary>
-    public bool CanBeExposed => Profile.ProviderId == MainViewModel.FileProviderId;
-
-    /// <summary>
     /// The number of tables and views.
     /// </summary>
     public int ObjectCount => _objects.Count;

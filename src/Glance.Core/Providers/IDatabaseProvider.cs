@@ -23,7 +23,15 @@ public interface IDatabaseProvider
     /// If <see langword="true"/>, the database engine itself must refuse all writes.
     /// Do not rely on a check of the SQL text.
     /// </param>
+    /// <exception cref="ReadOnlyAccessException">The provider cannot make a read-only connection for the profile.</exception>
     DbConnection CreateConnection(ConnectionProfile profile, bool isReadOnly);
+
+    /// <summary>
+    /// Checks an open read-only connection before an agent uses it. A provider whose connection mode refuses writes, for
+    /// example SQLite, has nothing to check. A provider without such a mode checks the permissions of the login.
+    /// </summary>
+    /// <exception cref="ReadOnlyAccessException">The connection can write.</exception>
+    Task VerifyReadOnlyAsync(DbConnection connection, CancellationToken cancellationToken);
 
     /// <summary>
     /// Splits a SQL text into parts that run one after another, each as its own command.
