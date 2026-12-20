@@ -483,7 +483,7 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
         DurationText = FormatDuration(_duration);
     }
 
-    private static string FormatDuration(TimeSpan duration)
+    internal static string FormatDuration(TimeSpan duration)
     {
         return duration.TotalSeconds < 1
             ? $"{duration.TotalMilliseconds:N0} ms"

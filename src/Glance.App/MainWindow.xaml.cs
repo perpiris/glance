@@ -4,6 +4,7 @@ using System.Windows.Input;
 
 using Glance.App.Controls;
 using Glance.App.ViewModels;
+using Glance.Core.Agents;
 using Glance.Core.History;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
@@ -27,20 +28,21 @@ public sealed partial class MainWindow : Window
     // The Query menu items use the commands of the selected tab. Without a tab, they use this one, which is disabled.
     private static readonly ICommand NoTabCommand = new RelayCommand(() => { }, () => false);
 
+    private readonly AppPaths _paths = new();
     private readonly SettingsStore _settingsStore;
     private AppSettings _settings = AppSettings.Default;
     private bool _canClose;
     private double _treeWidthAtDragStart;
     private QueryTabViewModel? _menuTab;
+    private AgentActivityWindow? _activityWindow;
 
     public MainWindow()
     {
-        AppPaths paths = new();
-        _settingsStore = new SettingsStore(paths);
+        _settingsStore = new SettingsStore(_paths);
         ViewModel = new MainViewModel(
             new SqliteProvider(),
-            new ConnectionStore(paths),
-            new QueryHistory(paths),
+            new ConnectionStore(_paths),
+            new QueryHistory(_paths),
             PickDatabaseFileAsync,
             PickSaveFileAsync,
             AskToEndTransactionAsync);
@@ -68,6 +70,9 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.RecentConnections.CollectionChanged += (_, _) => ShowRecent();
         AppWindow.Closing += OnAppWindowClosing;
+
+        // The app ends when its last window closes, so the Agent Activity window closes with the main window.
+        Closed += (_, _) => _activityWindow?.Close();
 
         ShowRecent();
         ShowTabMenu();
@@ -150,6 +155,7 @@ public sealed partial class MainWindow : Window
         DarkThemeItem.Click += (_, _) => SetTheme(AppTheme.Dark);
         SchemaTreeItem.Click += (_, _) => ShowTree(SchemaTreeItem.IsChecked);
         HistoryItem.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(MainMenu);
+        AgentActivityItem.Click += (_, _) => ShowAgentActivity();
 
         NewQueryItem.Click += (_, _) => _ = ViewModel.NewTabAsync();
         ManualCommitItem.Click += async (_, _) =>
@@ -248,22 +254,52 @@ public sealed partial class MainWindow : Window
         SaveSettings(_settings with { Theme = theme });
     }
 
-    private void ApplyTheme(AppTheme theme)
+    private static ElementTheme ToElementTheme(AppTheme theme)
     {
-        ((FrameworkElement)Content).RequestedTheme = theme switch
+        return theme switch
         {
             AppTheme.Light => ElementTheme.Light,
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
+    }
 
-        // The minimize, maximize and close buttons are drawn by Windows, so they need the theme too.
-        AppWindow.TitleBar.PreferredTheme = theme switch
+    // The minimize, maximize and close buttons are drawn by Windows, so they need the theme too.
+    private static TitleBarTheme ToTitleBarTheme(AppTheme theme)
+    {
+        return theme switch
         {
             AppTheme.Light => TitleBarTheme.Light,
             AppTheme.Dark => TitleBarTheme.Dark,
             _ => TitleBarTheme.UseDefaultAppMode,
         };
+    }
+
+    /// <summary>
+    /// Opens the Agent Activity window, or brings it to the front if it is open.
+    /// </summary>
+    private void ShowAgentActivity()
+    {
+        if (_activityWindow is null)
+        {
+            _activityWindow = new AgentActivityWindow(new AuditLog(_paths, isReadOnly: true));
+            _activityWindow.SetTheme(ToElementTheme(_settings.Theme), ToTitleBarTheme(_settings.Theme));
+            _activityWindow.OpenSqlRequested += (_, entry) =>
+            {
+                _ = ViewModel.OpenAgentCallAsync(entry);
+                Activate();
+            };
+            _activityWindow.Closed += (_, _) => _activityWindow = null;
+        }
+
+        _activityWindow.Activate();
+    }
+
+    private void ApplyTheme(AppTheme theme)
+    {
+        ((FrameworkElement)Content).RequestedTheme = ToElementTheme(theme);
+        AppWindow.TitleBar.PreferredTheme = ToTitleBarTheme(theme);
+        _activityWindow?.SetTheme(ToElementTheme(theme), ToTitleBarTheme(theme));
 
         SystemThemeItem.IsChecked = theme == AppTheme.System;
         LightThemeItem.IsChecked = theme == AppTheme.Light;

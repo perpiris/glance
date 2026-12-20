@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Data.Common;
 using System.Globalization;
 
+using Glance.Core.Agents;
 using Glance.Core.Export;
 using Glance.Core.History;
 using Glance.Core.Mvvm;
@@ -284,6 +285,38 @@ public sealed class MainViewModel : ObservableObject
         if (await AddTabAsync(database, "", schemaObject.Name) is { } tab)
         {
             await tab.OpenTableAsync(schemaObject);
+        }
+    }
+
+    /// <summary>
+    /// Opens the SQL of an agent call in a new tab of its database. Opens the database first if it is not open.
+    /// </summary>
+    /// <remarks>
+    /// The log keeps the name that the agent used, so the database is found among the exposed connections by that name.
+    /// </remarks>
+    public async Task OpenAgentCallAsync(AuditEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        IReadOnlyList<ConnectionProfile> exposed;
+        try
+        {
+            exposed = await _connectionStore.GetExposedAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Cannot read the exposed connections: {exception.Message}";
+            return;
+        }
+
+        if (AgentGateway.NameConnections(exposed).FirstOrDefault(c => c.Name == entry.Start.ConnectionName).Profile is not { } profile)
+        {
+            Status = $"'{entry.Start.ConnectionName}' is not exposed to agents now, so Glance cannot find its database.";
+            return;
+        }
+
+        if (await GetOrOpenDatabaseAsync(profile, CancellationToken.None) is { } database)
+        {
+            await AddTabAsync(database, entry.Start.SqlText ?? "");
         }
     }
 

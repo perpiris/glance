@@ -1,4 +1,5 @@
 using Glance.App.ViewModels;
+using Glance.Core.Agents;
 using Glance.Core.Editor;
 
 using Microsoft.UI.Xaml;
@@ -35,6 +36,32 @@ public static class IconColors
             CompletionKind.Column => "IconTealBrush",
             _ => "IconOrangeBrush",
         });
+    }
+
+    /// <summary>
+    /// Blocked, failed and stopped calls are red or orange, so they stand out in the Agent Activity view.
+    /// </summary>
+    public static Brush OfAuditStatus(AuditStatus status)
+    {
+        return Get(status switch
+        {
+            AuditStatus.Success => "IconGreenBrush",
+            AuditStatus.Error or AuditStatus.Blocked => "IconRedBrush",
+            AuditStatus.Timeout => "IconOrangeBrush",
+            _ => "IconBlueBrush",
+        });
+    }
+
+    public static string GlyphOfAuditStatus(AuditStatus status)
+    {
+        return status switch
+        {
+            AuditStatus.Success => "\uE73E",
+            AuditStatus.Error => "\uEA39",
+            AuditStatus.Blocked => "\uE72E",
+            AuditStatus.Timeout => "\uE823",
+            _ => "\uE916",
+        };
     }
 
     /// <summary>

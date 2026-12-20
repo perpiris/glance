@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Glance.App.AgentActivityWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Glance.App.Controls"
+    xmlns:viewModels="using:Glance.App.ViewModels"
+    Title="Agent activity">
+    <Window.SystemBackdrop>
+        <MicaBackdrop Kind="BaseAlt" />
+    </Window.SystemBackdrop>
+
+    <Grid>
+        <Grid.Resources>
+            <CollectionViewSource x:Name="SessionsSource" IsSourceGrouped="True" />
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar x:Name="AppTitleBar" Title="Agent activity" />
+
+        <!--  The filters. The log refreshes by itself, so the bar has no refresh button.  -->
+        <StackPanel
+            Grid.Row="1"
+            Margin="12,4,12,8"
+            Orientation="Horizontal"
+            Spacing="8">
+            <ComboBox
+                x:Name="AgentFilter"
+                MinWidth="160"
+                ItemsSource="{x:Bind ViewModel.Agents}"
+                SelectedItem="{x:Bind ViewModel.SelectedAgent, Mode=TwoWay}" />
+            <ComboBox
+                x:Name="ConnectionFilter"
+                MinWidth="160"
+                ItemsSource="{x:Bind ViewModel.Connections}"
+                SelectedItem="{x:Bind ViewModel.SelectedConnection, Mode=TwoWay}" />
+            <ComboBox
+                x:Name="StatusFilter"
+                MinWidth="140"
+                ItemsSource="{x:Bind ViewModel.Statuses}"
+                SelectedItem="{x:Bind ViewModel.SelectedStatus, Mode=TwoWay}" />
+            <TextBlock
+                Margin="8,0,0,0"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.Summary, Mode=OneWay}" />
+        </StackPanel>
+
+        <Border
+            Grid.Row="2"
+            Margin="12,0,12,12"
+            Background="{ThemeResource LayerFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+            <ListView
+                x:Name="Calls"
+                IsItemClickEnabled="True"
+                SelectionMode="None">
+                <ListView.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate x:DataType="viewModels:AgentSessionGroup">
+                                <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{x:Bind Header}" />
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListView.GroupStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="viewModels:AuditItemViewModel">
+                        <Grid Padding="0,6" ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="20" />
+                                <ColumnDefinition Width="64" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="70" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                VerticalAlignment="Top"
+                                FontSize="14"
+                                Foreground="{x:Bind controls:IconColors.OfAuditStatus(Status)}"
+                                Glyph="{x:Bind controls:IconColors.GlyphOfAuditStatus(Status)}"
+                                ToolTipService.ToolTip="{x:Bind StatusText}" />
+                            <TextBlock Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Time}" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind Tool}" />
+                            <TextBlock
+                                Grid.Column="3"
+                                Text="{x:Bind Connection}"
+                                TextTrimming="CharacterEllipsis" />
+                            <StackPanel Grid.Column="4" Spacing="2">
+                                <TextBlock Text="{x:Bind Purpose}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind Sql}"
+                                    TextTrimming="CharacterEllipsis"
+                                    ToolTipService.ToolTip="{x:Bind FullSql}"
+                                    Visibility="{x:Bind HasSql}" />
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="{x:Bind controls:IconColors.OfAuditStatus(Status)}"
+                                    Text="{x:Bind Error}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind HasError}" />
+                            </StackPanel>
+                            <TextBlock
+                                Grid.Column="5"
+                                HorizontalAlignment="Right"
+                                Text="{x:Bind Rows}" />
+                            <TextBlock
+                                Grid.Column="6"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind Duration}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+    </Grid>
+</Window>
