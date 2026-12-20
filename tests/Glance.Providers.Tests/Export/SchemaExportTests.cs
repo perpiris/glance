@@ -43,6 +43,22 @@ public class SchemaExportTests
     }
 
     [Fact]
+    public async Task ReadAsyncPutsATableAfterTheTablesThatItRefersTo()
+    {
+        await using DbConnection source = await OpenMemoryAsync("""
+            CREATE TABLE a_lines (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES m_orders (id));
+            CREATE TABLE m_orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES z_customers (id));
+            CREATE TABLE z_customers (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES z_customers (id));
+            CREATE TABLE b_notes (id INTEGER PRIMARY KEY);
+            """);
+
+        IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(_provider, source, TestContext.Current.CancellationToken);
+
+        // A table without references keeps its place. A reference to the same table does not change the order.
+        Assert.Equal(["z_customers", "m_orders", "a_lines", "b_notes"], objects.Select(o => o.SchemaObject.Name));
+    }
+
+    [Fact]
     public async Task TheSqlExportKeepsViewsTriggersAndUniqueConstraints()
     {
         await using DbConnection source = await OpenMemoryAsync("""
@@ -100,7 +116,8 @@ public class SchemaExportTests
 
         JsonElement root = json.RootElement;
         Assert.Equal("chinook.db", root.GetProperty("database").GetString());
-        JsonElement albums = root.GetProperty("objects")[0];
+        // artists comes first, because albums refers to it.
+        JsonElement albums = root.GetProperty("objects").EnumerateArray().Single(o => o.GetProperty("name").GetString() == "albums");
         Assert.Equal("albums", albums.GetProperty("name").GetString());
         Assert.Equal("Table", albums.GetProperty("kind").GetString());
         JsonElement albumId = albums.GetProperty("columns")[0];

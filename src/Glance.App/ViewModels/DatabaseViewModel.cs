@@ -14,22 +14,37 @@ namespace Glance.App.ViewModels;
 /// </summary>
 public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
 {
-    private readonly IDatabaseProvider _provider;
-
-    // The folders of the tree (Tables, Views) with all their objects, also the objects that the filter hides.
-    private List<(SchemaNodeViewModel Folder, List<SchemaNodeViewModel> Objects)> _folders = [];
+    // The folders of the tree (Tables, Views). Each folder has groups of objects: 1 group for each schema, or else the
+    // folder itself as the only group. The lists keep all objects, also the objects that the filter hides.
+    private List<(SchemaNodeViewModel Folder, List<(SchemaNodeViewModel Group, List<SchemaNodeViewModel> Objects)> Groups)> _folders = [];
     private IReadOnlyList<SchemaObject> _objects = [];
     private Task<SqlCompletion>? _completion;
 
     private DatabaseViewModel(IDatabaseProvider provider, ConnectionProfile profile, DbConnection connection)
     {
-        _provider = provider;
+        Provider = provider;
         Profile = profile;
         Connection = connection;
         Node = new SchemaNodeViewModel(profile.Name, "", []) { Database = this, ToolTip = profile.DataSource, Icon = SchemaIcons.Database, IsExpanded = true };
     }
 
     public ConnectionProfile Profile { get; }
+
+    /// <summary>
+    /// The provider of the database. The query tabs of the database use it too.
+    /// </summary>
+    public IDatabaseProvider Provider { get; }
+
+    /// <summary>
+    /// <see langword="true"/> if agents can get access to the database. Only SQLite has a read-only connection now:
+    /// agent access to SQL Server needs a read-only login.
+    /// </summary>
+    public bool CanBeExposed => Profile.ProviderId == MainViewModel.FileProviderId;
+
+    /// <summary>
+    /// The number of tables and views.
+    /// </summary>
+    public int ObjectCount => _objects.Count;
 
     /// <summary>
     /// The connection for the schema tree and the schema export.
@@ -103,8 +118,19 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
     public bool IsSame(ConnectionProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        // A file can have 2 paths, for example a relative and a full path. A connection string is compared as text.
         return profile.ProviderId == Profile.ProviderId
-            && string.Equals(Path.GetFullPath(profile.DataSource), Path.GetFullPath(Profile.DataSource), StringComparison.OrdinalIgnoreCase);
+            && (Profile.ProviderId == MainViewModel.FileProviderId
+                ? string.Equals(Path.GetFullPath(profile.DataSource), Path.GetFullPath(Profile.DataSource), StringComparison.OrdinalIgnoreCase)
+                : string.Equals(profile.DataSource, Profile.DataSource, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// <see langword="true"/> if the node is a table or view of this database.
+    /// </summary>
+    public bool Contains(SchemaNodeViewModel node)
+    {
+        return _folders.Any(f => f.Groups.Any(g => g.Objects.Contains(node)));
     }
 
     /// <summary>
@@ -112,13 +138,13 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public async Task LoadSchemaAsync(CancellationToken cancellationToken)
     {
-        DatabaseSchema schema = await _provider.GetSchemaAsync(Connection, cancellationToken);
+        DatabaseSchema schema = await Provider.GetSchemaAsync(Connection, cancellationToken);
         _objects = schema.Objects;
         // The names changed, so the autocomplete reads them again when it needs them.
         _completion = null;
         IReadOnlyList<SchemaNodeViewModel> folders = SchemaTreeBuilder.BuildRoots(
-            schema, o => _provider.GetObjectDetailsAsync(Connection, o, CancellationToken.None));
-        _folders = [.. folders.Select(f => (f, f.Children.ToList()))];
+            schema, o => Provider.GetObjectDetailsAsync(Connection, o, CancellationToken.None));
+        _folders = [.. folders.Select(f => (f, GroupsOf(f)))];
         Node.Children.Clear();
         foreach (SchemaNodeViewModel folder in folders)
         {
@@ -128,22 +154,59 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
         ApplyFilter();
     }
 
+    // A folder whose children are schema nodes has a group for each schema. Else the folder is its own group.
+    private static List<(SchemaNodeViewModel Group, List<SchemaNodeViewModel> Objects)> GroupsOf(SchemaNodeViewModel folder)
+    {
+        return folder.Children.Any(c => c.SchemaObject is null)
+            ? [.. folder.Children.Select(g => (g, g.Children.ToList()))]
+            : [(folder, folder.Children.ToList())];
+    }
+
     private void ApplyFilter()
     {
-        foreach ((SchemaNodeViewModel folder, List<SchemaNodeViewModel> objects) in _folders)
+        foreach ((SchemaNodeViewModel folder, List<(SchemaNodeViewModel Group, List<SchemaNodeViewModel> Objects)> groups) in _folders)
         {
-            List<SchemaNodeViewModel> shown = [.. objects.Where(o => o.Text.Contains(Filter, StringComparison.CurrentCultureIgnoreCase))];
-            folder.Children.Clear();
-            foreach (SchemaNodeViewModel node in shown)
+            bool isGrouped = groups.Count != 1 || groups[0].Group != folder;
+            if (isGrouped)
             {
-                folder.Children.Add(node);
+                folder.Children.Clear();
             }
 
-            folder.Detail = Filter.Length == 0 ? $"{objects.Count}" : $"{shown.Count} of {objects.Count}";
-            if (Filter.Length > 0 && shown.Count > 0)
+            int shownCount = 0;
+            foreach ((SchemaNodeViewModel group, List<SchemaNodeViewModel> objects) in groups)
+            {
+                List<SchemaNodeViewModel> shown = [.. objects.Where(o => o.Text.Contains(Filter, StringComparison.CurrentCultureIgnoreCase))];
+                Show(group, shown, objects.Count);
+                shownCount += shown.Count;
+
+                // A schema without a match does not show while the filter is on.
+                if (isGrouped && (Filter.Length == 0 || shown.Count > 0))
+                {
+                    folder.Children.Add(group);
+                }
+            }
+
+            int count = groups.Sum(g => g.Objects.Count);
+            folder.Detail = Filter.Length == 0 ? $"{count}" : $"{shownCount} of {count}";
+            if (Filter.Length > 0 && shownCount > 0)
             {
                 folder.IsExpanded = true;
             }
+        }
+    }
+
+    private void Show(SchemaNodeViewModel group, List<SchemaNodeViewModel> shown, int count)
+    {
+        group.Children.Clear();
+        foreach (SchemaNodeViewModel node in shown)
+        {
+            group.Children.Add(node);
+        }
+
+        group.Detail = Filter.Length == 0 ? $"{count}" : $"{shown.Count} of {count}";
+        if (Filter.Length > 0 && shown.Count > 0)
+        {
+            group.IsExpanded = true;
         }
     }
 
@@ -162,7 +225,7 @@ public sealed class DatabaseViewModel : ObservableObject, IAsyncDisposable
         {
             try
             {
-                columns[schemaObject.Name] = (await _provider.GetObjectDetailsAsync(Connection, schemaObject, CancellationToken.None)).Columns;
+                columns[schemaObject.Name] = (await Provider.GetObjectDetailsAsync(Connection, schemaObject, CancellationToken.None)).Columns;
             }
             catch (DbException)
             {

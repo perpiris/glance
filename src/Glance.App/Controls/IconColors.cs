@@ -18,6 +18,7 @@ public static class IconColors
         {
             SchemaIcons.Database => "IconTealBrush",
             SchemaIcons.Folder => "IconAmberBrush",
+            SchemaIcons.Schema => "IconTealBrush",
             SchemaIcons.Table => "IconBlueBrush",
             SchemaIcons.View => "IconPurpleBrush",
             SchemaIcons.PrimaryKey => "IconAmberBrush",

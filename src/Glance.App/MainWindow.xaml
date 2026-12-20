@@ -60,6 +60,11 @@
                                 <KeyboardAccelerator Key="O" Modifiers="Control" />
                             </MenuFlyoutItem.KeyboardAccelerators>
                         </MenuFlyoutItem>
+                        <MenuFlyoutItem Command="{x:Bind ViewModel.ConnectSqlServerCommand}" Text="Connect to SQL Server…">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconBlueBrush}" Glyph="&#xE968;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                         <MenuFlyoutSubItem x:Name="RecentMenu" Text="Recent" />
                         <MenuFlyoutItem x:Name="CloseDatabaseItem" Text="Close database" />
                         <MenuFlyoutSeparator />

@@ -270,7 +270,7 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
             SetStatus(QueryStatusKind.Error, "Cannot commit: another tab reads the database. Run a new query in that tab or close it, then commit again.");
             return false;
         }
-        catch (DbException exception)
+        catch (Exception exception)
         {
             // For example, the SQL text itself ended the transaction with COMMIT or ROLLBACK.
             SetStatus(QueryStatusKind.Error, $"Error: {exception.Message}");
@@ -303,12 +303,19 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
             : exception.Message;
     }
 
+    // With the schema if the object has one, for example [sales].[Orders].
+    private string QuoteName(SchemaObject table)
+    {
+        string name = _provider.QuoteIdentifier(table.Name);
+        return table.Schema is { } schema ? $"{_provider.QuoteIdentifier(schema)}.{name}" : name;
+    }
+
     private async Task RunAsync(CancellationToken cancellationToken)
     {
         SchemaObject? table = _tableToOpen;
         _tableToOpen = null;
         string sql = table is not null
-            ? $"SELECT * FROM {_provider.QuoteIdentifier(table.Name)}"
+            ? $"SELECT * FROM {QuoteName(table)}"
             : string.IsNullOrWhiteSpace(SelectedSql) ? Sql : SelectedSql;
         IReadOnlyList<string> batches = _provider.SplitBatches(sql);
         if (batches.Count == 0)
@@ -370,8 +377,16 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
             error = "Cancelled.";
             SetStatus(QueryStatusKind.Cancelled, "Cancelled.");
         }
+        catch (Exception exception)
+        {
+            // Not an error of the database, for example a value that the driver cannot read. The app does not stop.
+            error = exception.Message;
+            SetStatus(QueryStatusKind.Error, $"Error: {exception.Message}");
+            DurationText = FormatDuration(stopwatch.Elapsed);
+        }
 
-        await AddHistoryAsync(new HistoryEntry(started, Database.Profile.DataSource, sql, (long)stopwatch.Elapsed.TotalMilliseconds, error));
+        await AddHistoryAsync(new HistoryEntry(
+            started, Database.Profile.DataSource, sql, (long)stopwatch.Elapsed.TotalMilliseconds, error, Database.Profile.ProviderId, Database.Profile.Name));
     }
 
     /// <summary>
@@ -428,7 +443,7 @@ public sealed class QueryTabViewModel : ObservableObject, IAsyncDisposable
 
             SetStatus(QueryStatusKind.Success, $"Exported {result.Rows.Count:N0} rows to {path}");
         }
-        catch (Exception exception) when (exception is DbException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             SetStatus(QueryStatusKind.Error, $"Error: {exception.Message}");
         }

@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Data.Common;
 
 using Glance.Core.Query;
 
@@ -61,8 +60,9 @@ public sealed class ResultSetViewModel
         {
             await AddPageAsync(CancellationToken.None);
         }
-        catch (DbException exception)
+        catch (Exception exception)
         {
+            // Also an error that is not of the database. The grid calls this method, so an exception would stop the app.
             LoadError = exception.Message;
         }
 

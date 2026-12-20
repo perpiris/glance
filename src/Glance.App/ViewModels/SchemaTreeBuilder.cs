@@ -21,10 +21,30 @@ public static class SchemaTreeBuilder
         return [tables, BuildFolder("Views", SchemaIcons.View, schema.Objects.Where(o => o.Kind == SchemaObjectKind.View), getDetails)];
     }
 
+    // Objects with a schema (SQL Server) get a level for each schema below the folder. SQLite has no schemas.
     private static SchemaNodeViewModel BuildFolder(string text, string objectIcon, IEnumerable<SchemaObject> objects, Func<SchemaObject, Task<ObjectDetails>> getDetails)
     {
-        List<SchemaNodeViewModel> children = [.. objects.Select(o => new SchemaNodeViewModel(o.Name, "", () => LoadDetailsAsync(o, getDetails)) { SchemaObject = o, Icon = objectIcon })];
+        List<SchemaObject> list = [.. objects];
+        if (list.Any(o => o.Schema is not null))
+        {
+            List<SchemaNodeViewModel> schemas =
+            [
+                .. list.GroupBy(o => o.Schema ?? "").Select(g =>
+                {
+                    List<SchemaNodeViewModel> objectNodes = BuildObjects(g, objectIcon, getDetails);
+                    return new SchemaNodeViewModel(g.Key, $"{objectNodes.Count}", objectNodes) { Icon = SchemaIcons.Schema };
+                }),
+            ];
+            return new SchemaNodeViewModel(text, $"{list.Count}", schemas) { Icon = SchemaIcons.Folder };
+        }
+
+        List<SchemaNodeViewModel> children = BuildObjects(list, objectIcon, getDetails);
         return new SchemaNodeViewModel(text, $"{children.Count}", children) { Icon = SchemaIcons.Folder };
+    }
+
+    private static List<SchemaNodeViewModel> BuildObjects(IEnumerable<SchemaObject> objects, string objectIcon, Func<SchemaObject, Task<ObjectDetails>> getDetails)
+    {
+        return [.. objects.Select(o => new SchemaNodeViewModel(o.Name, "", () => LoadDetailsAsync(o, getDetails)) { SchemaObject = o, Icon = objectIcon })];
     }
 
     private static async Task<IReadOnlyList<SchemaNodeViewModel>> LoadDetailsAsync(SchemaObject schemaObject, Func<SchemaObject, Task<ObjectDetails>> getDetails)

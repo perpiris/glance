@@ -192,9 +192,9 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 
 ### Milestone 6: SQL Server provider
 - [x] `Glance.Providers.SqlServer` with Microsoft.Data.SqlClient
-- [ ] Connection dialog: Windows auth, Entra ID, SQL login
-- [ ] Credentials stored in Windows Credential Manager
-- [ ] Schemas level in the tree (`dbo`, ...)
+- [x] Connection dialog: SQL login (Windows auth and Entra ID later; Entra ID needs `Microsoft.Data.SqlClient.Extensions.Azure`)
+- [x] Credentials stored in Windows Credential Manager
+- [x] Schemas level in the tree (`dbo`, ...)
 - [ ] `GO` batch splitting, multiple result sets, messages pane (PRINT, rows affected)
 - [x] DDL generation from `sys.*` (no SMO, see [ADR 0000](adr/0000-solution-structure-and-stack.md#packages))
 - [ ] Agent access through a dedicated read-only login
