@@ -39,4 +39,4 @@ DBA tools, visual query designers, cloud sync and accounts.
 
 ## Current status
 
-Milestones 1 (run queries on SQLite), 2 (schema tree and export), 3 (editor and safety) and 4 (UI design) are done. Next: milestone 5 (MCP server and audit log). See [plan.md](plan.md#4-milestones).
+Milestones 1 (run queries on SQLite), 2 (schema tree and export), 3 (editor and safety), 4 (UI design) and 5 (MCP server and audit log) are done. Next: milestone 6 (SQL Server). See [plan.md](plan.md#4-milestones).

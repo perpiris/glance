@@ -7,7 +7,7 @@ A fast, native database client for developers. Glance also gives coding agents s
 
 Windows first (.NET 10 + WinUI 3). macOS later.
 
-**Status:** Milestones 1 (run queries on SQLite), 2 (schema tree and export), 3 (editor and safety) and 4 (UI design) are done. Next: milestone 5 (MCP server and audit log). See [docs/plan.md](docs/plan.md).
+**Status:** Milestones 1 (run queries on SQLite), 2 (schema tree and export), 3 (editor and safety), 4 (UI design) and 5 (MCP server and audit log) are done. Next: milestone 6 (SQL Server). See [docs/plan.md](docs/plan.md).
 
 ## Requirements
 
@@ -32,3 +32,7 @@ dotnet run --project src/Glance.App
 ```
 
 `samples/chinook.db` is a sample SQLite database (the [Chinook](https://github.com/lerocha/chinook-database) database) for development and tests.
+
+## Connect a coding agent
+
+See [docs/agents.md](docs/agents.md): install `glance-mcp.exe`, expose a database, and add the server to Claude Code or VS Code.

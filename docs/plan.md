@@ -185,7 +185,7 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 - [x] Read-only enforced (`Mode=ReadOnly`, and no `ATTACH` or `VACUUM INTO`), row cap, timeout
 - [x] Audit log with all fields and rules above, from the first version (retention and the result preview come later)
 - [x] "Expose to agents" switch per connection
-- [ ] Sample MCP config for Claude Code / VS Code
+- [x] Sample MCP config for Claude Code / VS Code, see [agents.md](agents.md)
 - [x] **Agent Activity view:** timeline by session; filter by agent, connection, status; highlight blocked/failed; click to open the SQL in a tab (a separate window, View > Agent activity)
 
 **Done when:** a coding agent can explore the sample database, every query appears in `audit.db`, and a write attempt is blocked and logged.

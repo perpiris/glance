@@ -18,6 +18,7 @@
     <File Path=".github/workflows/build.yml" />
   </Folder>
   <Folder Name="/docs/">
+    <File Path="docs/agents.md" />
     <File Path="docs/brief.md" />
     <File Path="docs/plan.md" />
   </Folder>
