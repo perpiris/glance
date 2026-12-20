@@ -24,6 +24,8 @@ CI (`.github/workflows/build.yml`, `windows-latest`) runs restore, format check,
 
 Provider tests in `tests/Glance.Providers.Tests` use `samples/chinook.db`, which the project copies to its output folder. Open it with `isReadOnly: true`. For a database that a test changes, use `:memory:`.
 
+The SQL Server tests in `tests/Glance.Providers.Tests/SqlServer` need the container in `samples/sqlserver` with `GlanceSample` (see its README). Without a server they are skipped, also in CI.
+
 ## Strict build
 
 - `Directory.Build.props` sets `TreatWarningsAsErrors`, `EnforceCodeStyleInBuild` and `AnalysisLevel` `latest-recommended`. Every analyzer warning and every `.editorconfig` rule with severity `warning` fails the build.
@@ -51,3 +53,4 @@ Only these packages are permitted: Windows App SDK, `Microsoft.Data.Sqlite`, `Mi
 - The user is the only contributor. Do not add contributor docs or team process.
 - For changes to structure, stack, packages or build, update ADR 0000 (a living document). Write a new ADR only for a large decision. When you add a file to `docs/`, also add it to `Glance.slnx` so Rider shows it.
 - `samples/chinook.db` is the sample SQLite database. It has no views and no triggers, and it is too small for the 100k-row tests in milestone 1.
+- `samples/sqlserver` has a SQL Server 2025 container (`compose.yaml`, port 14330) and the sample database script `glance-sample.sql`. See its README.

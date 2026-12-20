@@ -36,6 +36,7 @@
     <Project Path="src/Glance.Core/Glance.Core.csproj" />
     <Project Path="src/Glance.Mcp/Glance.Mcp.csproj" />
     <Project Path="src/Glance.Providers.Sqlite/Glance.Providers.Sqlite.csproj" />
+    <Project Path="src/Glance.Providers.SqlServer/Glance.Providers.SqlServer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Glance.Core.Tests/Glance.Core.Tests.csproj" />

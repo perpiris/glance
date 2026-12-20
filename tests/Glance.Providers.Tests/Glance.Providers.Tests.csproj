@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Glance.Core\Glance.Core.csproj" />
     <ProjectReference Include="..\..\src\Glance.Providers.Sqlite\Glance.Providers.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\Glance.Providers.SqlServer\Glance.Providers.SqlServer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
