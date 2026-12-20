@@ -82,4 +82,25 @@ public sealed class AuditLogTests : IAppPaths, IDisposable
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task AReadOnlyLogWithoutAFileHasNoEntriesAndCreatesNothing()
+    {
+        AuditLog readOnly = new(this, isReadOnly: true);
+
+        Assert.Empty(await readOnly.GetRecentAsync(10, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(Path.Combine(DataFolder, "audit.db")));
+    }
+
+    [Fact]
+    public async Task AReadOnlyLogReadsTheEntriesButCannotWrite()
+    {
+        await _log.StartAsync(new AuditStart(DateTimeOffset.UtcNow, Caller, "run_query", "chinook", "SELECT 1", "test"), TestContext.Current.CancellationToken);
+        AuditLog readOnly = new(this, isReadOnly: true);
+
+        Assert.Single(await readOnly.GetRecentAsync(10, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<SqliteException>(() => readOnly.StartAsync(
+            new AuditStart(DateTimeOffset.UtcNow, Caller, "run_query", "chinook", "DELETE FROM audit", "change the log"),
+            TestContext.Current.CancellationToken));
+    }
 }

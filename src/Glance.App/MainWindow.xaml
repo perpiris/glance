@@ -128,6 +128,14 @@
                                 <KeyboardAccelerator Key="H" Modifiers="Control" />
                             </MenuFlyoutItem.KeyboardAccelerators>
                         </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="AgentActivityItem" Text="Agent activity">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Foreground="{StaticResource IconPurpleBrush}" Glyph="&#xE99A;" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="A" Modifiers="Control,Shift" />
+                            </MenuFlyoutItem.KeyboardAccelerators>
+                        </MenuFlyoutItem>
                     </MenuBarItem>
 
                     <MenuBarItem Title="Query">

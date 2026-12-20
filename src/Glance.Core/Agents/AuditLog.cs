@@ -17,17 +17,30 @@ namespace Glance.Core.Agents;
 /// </remarks>
 public sealed class AuditLog
 {
+    private readonly string _path;
     private readonly string _connectionString;
+    private readonly bool _isReadOnly;
     private bool _isCreated;
 
-    public AuditLog(IAppPaths paths)
+    /// <param name="paths">The folders of the app.</param>
+    /// <param name="isReadOnly">
+    /// If <see langword="true"/>, the log only reads, as the app does: the connection refuses writes, and a log that does
+    /// not exist yet has no entries.
+    /// </param>
+    public AuditLog(IAppPaths paths, bool isReadOnly = false)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        Directory.CreateDirectory(paths.DataFolder);
+        _path = Path.Combine(paths.DataFolder, "audit.db");
+        _isReadOnly = isReadOnly;
+        if (!isReadOnly)
+        {
+            Directory.CreateDirectory(paths.DataFolder);
+        }
+
         _connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(paths.DataFolder, "audit.db"),
-            Mode = SqliteOpenMode.ReadWriteCreate,
+            DataSource = _path,
+            Mode = isReadOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
         }.ConnectionString;
     }
 
@@ -87,6 +100,12 @@ public sealed class AuditLog
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEntries);
 
+        // No agent has called Glance yet. A read-only log does not create the file.
+        if (_isReadOnly && !File.Exists(_path))
+        {
+            return [];
+        }
+
         await using SqliteConnection connection = await OpenAsync(cancellationToken);
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
@@ -139,7 +158,11 @@ public sealed class AuditLog
         try
         {
             await connection.OpenAsync(cancellationToken);
-            await CreateAsync(connection, cancellationToken);
+            if (!_isReadOnly)
+            {
+                await CreateAsync(connection, cancellationToken);
+            }
+
             return connection;
         }
         catch

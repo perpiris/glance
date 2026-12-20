@@ -324,13 +324,16 @@ public sealed class AgentGateway(
     }
 
     /// <summary>
-    /// Returns the exposed connections with a unique name each. A second connection with the same name gets " (2)".
+    /// Gives each exposed connection the unique name that agents use. A second connection with the same name gets " (2)".
     /// </summary>
-    private async Task<IReadOnlyList<(string Name, ConnectionProfile Profile)>> GetConnectionsAsync(CancellationToken cancellationToken)
+    /// <remarks>The app uses it too, to find the database of an audit entry from its connection name.</remarks>
+    public static IReadOnlyList<(string Name, ConnectionProfile Profile)> NameConnections(IReadOnlyList<ConnectionProfile> exposed)
     {
+        ArgumentNullException.ThrowIfNull(exposed);
+
         List<(string Name, ConnectionProfile Profile)> result = [];
         HashSet<string> names = [];
-        foreach (ConnectionProfile profile in await connections.GetExposedAsync(cancellationToken))
+        foreach (ConnectionProfile profile in exposed)
         {
             string name = profile.Name;
             for (int i = 2; !names.Add(name); i++)
@@ -342,5 +345,10 @@ public sealed class AgentGateway(
         }
 
         return result;
+    }
+
+    private async Task<IReadOnlyList<(string Name, ConnectionProfile Profile)>> GetConnectionsAsync(CancellationToken cancellationToken)
+    {
+        return NameConnections(await connections.GetExposedAsync(cancellationToken));
     }
 }
