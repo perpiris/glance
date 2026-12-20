@@ -123,7 +123,7 @@ public static class SchemaExport
         JsonSchema schema = new(
             database,
             [.. objects.Select(o => new JsonSchemaObject(
-                o.SchemaObject.Name, o.SchemaObject.Kind, o.Details.Columns, o.Details.ForeignKeys, o.Details.Indexes, o.Details.Triggers))]);
+                o.SchemaObject.Name, o.SchemaObject.Schema, o.SchemaObject.Kind, o.Details.Columns, o.Details.ForeignKeys, o.Details.Indexes, o.Details.Triggers))]);
         return JsonSerializer.Serialize(schema, SchemaJsonContext.Default.JsonSchema);
     }
 

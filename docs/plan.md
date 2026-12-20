@@ -197,8 +197,8 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 - [x] Schemas level in the tree (`dbo`, ...)
 - [ ] `GO` batch splitting, multiple result sets, messages pane (PRINT, rows affected)
 - [x] DDL generation from `sys.*` (no SMO, see [ADR 0000](adr/0000-solution-structure-and-stack.md#packages))
-- [ ] Agent access through a dedicated read-only login
-- [ ] Column masking for agents
+- [x] Agent access through a dedicated read-only login (Glance checks the permissions on the server before each call)
+- [ ] Column masking for agents (SQL Server dynamic data masking works now: a login without `UNMASK` sees masked values. Masking in Glance itself, also for SQLite, is not done.)
 - [ ] Shareable connection profiles (no secrets) for team use
 - [ ] Provider test kit passes against a SQL Server container
 

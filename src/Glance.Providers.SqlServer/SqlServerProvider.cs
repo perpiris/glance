@@ -10,7 +10,8 @@ using Microsoft.Data.SqlClient;
 namespace Glance.Providers.SqlServer;
 
 /// <param name="credentials">
-/// Gives the password of a connection. If it has none, the connection string of the profile is used as it is.
+/// Gives the password of a connection and the agent login. If it has no password, the connection string of the profile is
+/// used as it is. Without a store, the provider cannot make a read-only connection.
 /// </param>
 public sealed class SqlServerProvider(ICredentialStore? credentials = null) : IDatabaseProvider
 {
@@ -73,26 +74,41 @@ public sealed class SqlServerProvider(ICredentialStore? credentials = null) : ID
     /// <summary>
     /// Creates a connection. <see cref="ConnectionProfile.DataSource"/> is a SqlClient connection string.
     /// </summary>
-    /// <exception cref="NotSupportedException">
-    /// <paramref name="isReadOnly"/> is <see langword="true"/>. SQL Server has no read-only mode for a connection: only the
-    /// permissions of the login make a connection read-only.
-    /// </exception>
+    /// <remarks>
+    /// SQL Server has no read-only mode for a connection. A read-only connection uses the agent login of the
+    /// <see cref="ICredentialStore"/> in place of the login of the profile, and <see cref="VerifyReadOnlyAsync"/> checks
+    /// on the server that this login cannot write.
+    /// </remarks>
+    /// <exception cref="ReadOnlyAccessException"><paramref name="isReadOnly"/> is <see langword="true"/> and no agent login is saved.</exception>
     public DbConnection CreateConnection(ConnectionProfile profile, bool isReadOnly)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        SqlConnectionStringBuilder builder = new(profile.DataSource) { ApplicationName = "Glance" };
         if (isReadOnly)
         {
-            throw new NotSupportedException("SQL Server has no read-only connection mode. Agent access to SQL Server needs a read-only login.");
+            AgentLogin login = credentials?.GetAgentLogin(profile)
+                ?? throw new ReadOnlyAccessException($"No read-only login for agents is saved for {profile.Name}. Expose the database again in the Glance app.");
+            // With Integrated Security, SqlClient would ignore the login and use the Windows account of the user.
+            builder.IntegratedSecurity = false;
+            builder.UserID = login.Login;
+            builder.Password = login.Password;
+            return new SqlConnection(builder.ConnectionString);
         }
 
-        SqlConnectionStringBuilder builder = new(profile.DataSource) { ApplicationName = "Glance" };
         if (credentials?.GetPassword(profile) is { } password)
         {
             builder.Password = password;
         }
 
         return new SqlConnection(builder.ConnectionString);
+    }
+
+    public Task VerifyReadOnlyAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        return SqlServerPermissions.VerifyReadOnlyAsync(connection, cancellationToken);
     }
 
     public string QuoteIdentifier(string name)

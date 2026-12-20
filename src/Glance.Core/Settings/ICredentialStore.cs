@@ -21,4 +21,19 @@ public interface ICredentialStore
     /// Deletes the saved password of a connection. Does nothing if none is saved.
     /// </summary>
     void DeletePassword(ConnectionProfile profile);
+
+    /// <summary>
+    /// Returns the read-only login that agents use for a connection, or <see langword="null"/> if none is saved.
+    /// </summary>
+    AgentLogin? GetAgentLogin(ConnectionProfile profile);
+
+    /// <summary>
+    /// Saves the read-only login that agents use for a connection. A saved login is replaced.
+    /// </summary>
+    void SaveAgentLogin(ConnectionProfile profile, AgentLogin login);
+
+    /// <summary>
+    /// Deletes the agent login of a connection. Does nothing if none is saved.
+    /// </summary>
+    void DeleteAgentLogin(ConnectionProfile profile);
 }

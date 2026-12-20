@@ -9,8 +9,12 @@ namespace Glance.Core.Export;
 /// </summary>
 internal sealed record JsonSchema(string Database, IReadOnlyList<JsonSchemaObject> Objects);
 
+/// <summary>
+/// 1 table or view. <c>schema</c> is left out for a database without schemas, for example SQLite.
+/// </summary>
 internal sealed record JsonSchemaObject(
     string Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Schema,
     SchemaObjectKind Kind,
     IReadOnlyList<ColumnInfo> Columns,
     IReadOnlyList<ForeignKeyInfo> ForeignKeys,

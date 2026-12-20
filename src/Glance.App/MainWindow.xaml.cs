@@ -48,6 +48,7 @@ public sealed partial class MainWindow : Window
             new QueryHistory(_paths),
             PickDatabaseFileAsync,
             AskForSqlServerAsync,
+            AskForAgentLoginAsync,
             PickSaveFileAsync,
             AskToEndTransactionAsync);
         InitializeComponent();
@@ -122,11 +123,14 @@ public sealed partial class MainWindow : Window
             ColorMenu.Items.Add(item);
         }
 
-        ExposeItem.Click += (_, _) =>
+        ExposeItem.Click += async (_, _) =>
         {
             if (ViewModel.SelectedTab is { } tab)
             {
-                _ = ViewModel.SetExposedAsync(tab.Database, ExposeItem.IsChecked);
+                await ViewModel.SetExposedAsync(tab.Database, ExposeItem.IsChecked);
+
+                // A click checks the item, also when Glance refuses the agent login and nothing changes.
+                ExposeItem.IsChecked = tab.Database.IsExposed;
             }
         };
 
@@ -208,8 +212,6 @@ public sealed partial class MainWindow : Window
         {
             item.IsEnabled = tab is not null;
         }
-
-        ExposeItem.IsEnabled = tab?.Database.CanBeExposed == true;
 
         UpdateTabMenuState();
     }
@@ -412,6 +414,41 @@ public sealed partial class MainWindow : Window
             : null;
     }
 
+    private async Task<AgentLogin?> AskForAgentLoginAsync(string databaseName)
+    {
+        TextBlock explanation = new()
+        {
+            Text = "SQL Server has no read-only connection, so agents connect with a separate login that can only read. "
+                + "Glance checks its permissions on the server and refuses a login that can change data.",
+            TextWrapping = TextWrapping.Wrap,
+        };
+        TextBox login = new() { Header = "Agent login", PlaceholderText = "For example a member of db_datareader" };
+        PasswordBox password = new() { Header = "Password" };
+        ContentDialog dialog = new()
+        {
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = ((FrameworkElement)Content).ActualTheme,
+            Title = $"Expose {databaseName} to agents",
+            Content = new StackPanel { Spacing = 12, MaxWidth = 420, Children = { explanation, login, password } },
+            PrimaryButtonText = "Expose",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false,
+        };
+
+        void Validate()
+        {
+            dialog.IsPrimaryButtonEnabled = login.Text.Trim().Length > 0 && password.Password.Length > 0;
+        }
+
+        login.TextChanged += (_, _) => Validate();
+        password.PasswordChanged += (_, _) => Validate();
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary
+            ? new AgentLogin(login.Text.Trim(), password.Password)
+            : null;
+    }
+
     private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         foreach (QueryTabViewModel tab in e.OldItems?.OfType<QueryTabViewModel>() ?? [])
@@ -511,7 +548,7 @@ public sealed partial class MainWindow : Window
         AddMenuItem(menu, "New query", () => _ = ViewModel.NewTabAsync(database));
         AddMenuItem(menu, "Export schema…", () => _ = ViewModel.ExportSchemaAsync(database));
         menu.Items.Add(CreateColorMenu(database));
-        ToggleMenuFlyoutItem expose = new() { Text = "Expose to agents", IsChecked = database.IsExposed, IsEnabled = database.CanBeExposed };
+        ToggleMenuFlyoutItem expose = new() { Text = "Expose to agents", IsChecked = database.IsExposed };
         expose.Click += (_, _) => _ = ViewModel.SetExposedAsync(database, expose.IsChecked);
         menu.Items.Add(expose);
         menu.Items.Add(new MenuFlyoutSeparator());

@@ -26,6 +26,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly QueryHistory _history;
     private readonly Func<Task<string?>> _pickDatabaseFile;
     private readonly Func<Task<SqlServerLogin?>> _askForSqlServer;
+    private readonly Func<string, Task<AgentLogin?>> _askForAgentLogin;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
     private readonly Func<string, Task<TransactionChoice>> _askToEndTransaction;
     private readonly List<DatabaseViewModel> _databases = [];
@@ -39,6 +40,10 @@ public sealed class MainViewModel : ObservableObject
     /// <param name="history">Keeps the runs of all tabs.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
     /// <param name="askForSqlServer">Asks the user for a SQL Server and a login. Returns <see langword="null"/> if the user cancels.</param>
+    /// <param name="askForAgentLogin">
+    /// Asks the user for the read-only login that agents use for a SQL Server database. Gets the name of the database.
+    /// Returns <see langword="null"/> if the user cancels.
+    /// </param>
     /// <param name="pickSaveFile">
     /// Asks the user where to save a file. Gets a suggested file name without an extension, and the file types.
     /// Returns <see langword="null"/> if the user cancels.
@@ -53,6 +58,7 @@ public sealed class MainViewModel : ObservableObject
         QueryHistory history,
         Func<Task<string?>> pickDatabaseFile,
         Func<Task<SqlServerLogin?>> askForSqlServer,
+        Func<string, Task<AgentLogin?>> askForAgentLogin,
         Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile,
         Func<string, Task<TransactionChoice>> askToEndTransaction)
     {
@@ -62,6 +68,7 @@ public sealed class MainViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
         ArgumentNullException.ThrowIfNull(askForSqlServer);
+        ArgumentNullException.ThrowIfNull(askForAgentLogin);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
         ArgumentNullException.ThrowIfNull(askToEndTransaction);
         _providers = providers;
@@ -70,6 +77,7 @@ public sealed class MainViewModel : ObservableObject
         _history = history;
         _pickDatabaseFile = pickDatabaseFile;
         _askForSqlServer = askForSqlServer;
+        _askForAgentLogin = askForAgentLogin;
         _pickSaveFile = pickSaveFile;
         _askToEndTransaction = askToEndTransaction;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
@@ -413,12 +421,18 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>
     /// Lets agents read a database through <c>glance-mcp.exe</c>, or stops it. The connection is read-only for agents.
     /// </summary>
+    /// <remarks>
+    /// A database without a read-only connection mode, for example SQL Server, needs a read-only login for agents. The
+    /// user gives it when the database is exposed, and Glance refuses a login that can change data. When agents stop,
+    /// the login is deleted.
+    /// </remarks>
     public async Task SetExposedAsync(DatabaseViewModel database, bool isExposed)
     {
         ArgumentNullException.ThrowIfNull(database);
-        if (!database.CanBeExposed)
+        bool needsAgentLogin = database.Profile.ProviderId != FileProviderId;
+        if (isExposed && needsAgentLogin && !await SaveAgentLoginAsync(database))
         {
-            Status = $"Agents cannot read {database.Profile.Name} yet: agent access to SQL Server needs a read-only login.";
+            database.IsExposed = false;
             return;
         }
 
@@ -431,7 +445,68 @@ public sealed class MainViewModel : ObservableObject
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Status = $"Cannot save the agent access: {exception.Message}";
+            return;
         }
+
+        if (!isExposed && needsAgentLogin)
+        {
+            try
+            {
+                _credentials.DeleteAgentLogin(database.Profile);
+            }
+            catch (Win32Exception exception)
+            {
+                Status += $" Cannot delete the agent login: {exception.Message}";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Asks for the agent login, saves it and checks on the server that it can only read. Returns <see langword="false"/>
+    /// if the user cancels or the login cannot be used. A login that cannot be used is not kept.
+    /// </summary>
+    private async Task<bool> SaveAgentLoginAsync(DatabaseViewModel database)
+    {
+        ConnectionProfile profile = database.Profile;
+        if (await _askForAgentLogin(profile.Name) is not { } login)
+        {
+            Status = $"Agents cannot read {profile.Name}.";
+            return false;
+        }
+
+        try
+        {
+            _credentials.SaveAgentLogin(profile, login);
+        }
+        catch (Win32Exception exception)
+        {
+            Status = $"Cannot save the agent login: {exception.Message}";
+            return false;
+        }
+
+        Status = $"Checking the permissions of {login.Login}…";
+        try
+        {
+            await using DbConnection connection = database.Provider.CreateConnection(profile, isReadOnly: true);
+            await connection.OpenAsync(CancellationToken.None);
+            await database.Provider.VerifyReadOnlyAsync(connection, CancellationToken.None);
+            return true;
+        }
+        catch (Exception exception) when (exception is DbException or ReadOnlyAccessException)
+        {
+            Status = $"Agents cannot read {profile.Name}: {exception.Message}";
+        }
+
+        try
+        {
+            _credentials.DeleteAgentLogin(profile);
+        }
+        catch (Win32Exception exception)
+        {
+            Status += $" Cannot delete the agent login: {exception.Message}";
+        }
+
+        return false;
     }
 
     /// <summary>

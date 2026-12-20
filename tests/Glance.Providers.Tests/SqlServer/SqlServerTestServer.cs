@@ -1,6 +1,7 @@
 using System.Data.Common;
 
 using Glance.Core.Providers;
+using Glance.Core.Settings;
 using Glance.Providers.SqlServer;
 
 using Microsoft.Data.SqlClient;
@@ -20,6 +21,11 @@ internal static class SqlServerTestServer
         ?? "Server=127.0.0.1,14330;Database=GlanceSample;User ID=sa;Password=Glance-Dev-2026!;TrustServerCertificate=True";
 
     public static readonly ConnectionProfile Sample = new("GlanceSample", "sqlserver", ConnectionString);
+
+    /// <summary>
+    /// The read-only login of GlanceSample, with db_datareader, VIEW DEFINITION and no UNMASK.
+    /// </summary>
+    public static readonly AgentLogin Agent = new("glance_agent", "Glance-Agent-2026!");
 
     private static readonly Lazy<Task<string?>> Unavailable = new(FindProblemAsync);
 
