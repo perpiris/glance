@@ -73,6 +73,7 @@ public interface IDatabaseProvider
     /// <summary>
     /// Returns the SQL that creates a table or view, then its indexes and triggers. Each statement ends with <c>;</c>.
     /// SQL Server: a <c>GO</c> line follows each statement, because <c>CREATE VIEW</c> and <c>CREATE TRIGGER</c> must start a batch.
+    /// The DDL of a SQL Server history table is only a comment, because the DDL of its system-versioned table creates it.
     /// </summary>
     Task<string> GetDdlAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
 }

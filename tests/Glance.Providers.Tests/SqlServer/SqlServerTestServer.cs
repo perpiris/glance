@@ -26,12 +26,12 @@ internal static class SqlServerTestServer
     /// <summary>
     /// Opens a connection to GlanceSample, or skips the test if the server is not available.
     /// </summary>
-    public static async Task<DbConnection> OpenAsync(ConnectionProfile? profile = null)
+    public static async Task<DbConnection> OpenAsync(ConnectionProfile? profile = null, SqlServerProvider? provider = null)
     {
         string? problem = await Unavailable.Value;
         Assert.SkipWhen(problem is not null, $"No SQL Server with GlanceSample: {problem} See samples/sqlserver/README.md.");
 
-        DbConnection connection = new SqlServerProvider().CreateConnection(profile ?? Sample, isReadOnly: false);
+        DbConnection connection = (provider ?? new SqlServerProvider()).CreateConnection(profile ?? Sample, isReadOnly: false);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         return connection;
     }

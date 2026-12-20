@@ -13,9 +13,17 @@ internal static class SqlServerDdl
 
     /// <summary>
     /// Returns the statements, each with <c>;</c> at the end and a <c>GO</c> line after it. Empty if the object does not exist.
+    /// Only a comment for a history table.
     /// </summary>
     public static string Write(SqlServerCatalog catalog)
     {
+        // SYSTEM_VERSIONING = ON in the DDL of the system-versioned table creates the history table. A CREATE TABLE of the
+        // history table after it would fail, because the table exists then.
+        if (catalog.HistoryOf is { } versionedTable)
+        {
+            return $"-- {Qualify(catalog.Schema, catalog.Name)} is the history table of {versionedTable}. The DDL of {versionedTable} creates it.";
+        }
+
         List<string> statements = [];
         if (catalog.ObjectType == "U")
         {

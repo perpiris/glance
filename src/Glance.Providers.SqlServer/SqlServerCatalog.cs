@@ -9,12 +9,14 @@ namespace Glance.Providers.SqlServer;
 /// <remarks><c>ObjectType</c>: <c>U</c> for a table, <c>V</c> for a view, or <see langword="null"/> if the object does not exist.</remarks>
 /// <remarks><c>Definition</c>: The <c>CREATE VIEW</c> text of a view. <see langword="null"/> for a table.</remarks>
 /// <remarks><c>HistoryTable</c>: The history table of a system-versioned temporal table, with the schema and quoted.</remarks>
+/// <remarks><c>HistoryOf</c>: For a history table, its system-versioned table, with the schema and quoted.</remarks>
 internal sealed record SqlServerCatalog(
     string Schema,
     string Name,
     string? ObjectType,
     string? Definition,
     string? HistoryTable,
+    string? HistoryOf,
     IReadOnlyList<CatalogColumn> Columns,
     IReadOnlyList<CatalogForeignKey> ForeignKeys,
     IReadOnlyList<CatalogIndex> Indexes,
@@ -25,7 +27,8 @@ internal sealed record SqlServerCatalog(
     private const string Sql = """
         DECLARE @id int = OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@name));
 
-        SELECT RTRIM(o.type), OBJECT_DEFINITION(o.object_id), QUOTENAME(SCHEMA_NAME(h.schema_id)) + N'.' + QUOTENAME(h.name)
+        SELECT RTRIM(o.type), OBJECT_DEFINITION(o.object_id), QUOTENAME(SCHEMA_NAME(h.schema_id)) + N'.' + QUOTENAME(h.name),
+               (SELECT QUOTENAME(SCHEMA_NAME(p.schema_id)) + N'.' + QUOTENAME(p.name) FROM sys.tables AS p WHERE p.history_table_id = o.object_id)
         FROM sys.objects AS o
         LEFT JOIN sys.tables AS t ON t.object_id = o.object_id
         LEFT JOIN sys.objects AS h ON h.object_id = t.history_table_id AND t.temporal_type = 2
@@ -77,11 +80,13 @@ internal sealed record SqlServerCatalog(
         string? objectType = null;
         string? definition = null;
         string? historyTable = null;
+        string? historyOf = null;
         if (await reader.ReadAsync(cancellationToken))
         {
             objectType = reader.GetString(0);
             definition = GetString(reader, 1);
             historyTable = GetString(reader, 2);
+            historyOf = GetString(reader, 3);
         }
 
         IReadOnlyList<CatalogColumn> columns = await ReadColumnsAsync(reader, cancellationToken);
@@ -89,7 +94,7 @@ internal sealed record SqlServerCatalog(
         IReadOnlyList<CatalogIndex> indexes = await ReadIndexesAsync(reader, cancellationToken);
         IReadOnlyList<CatalogCheck> checks = await ReadPairsAsync(reader, (n, d) => new CatalogCheck(n, d), cancellationToken);
         IReadOnlyList<CatalogTrigger> triggers = await ReadPairsAsync(reader, (n, d) => new CatalogTrigger(n, d), cancellationToken);
-        return new SqlServerCatalog(schema, name, objectType, definition, historyTable, columns, foreignKeys, indexes, checks, triggers);
+        return new SqlServerCatalog(schema, name, objectType, definition, historyTable, historyOf, columns, foreignKeys, indexes, checks, triggers);
     }
 
     private static async Task<IReadOnlyList<CatalogColumn>> ReadColumnsAsync(DbDataReader reader, CancellationToken cancellationToken)

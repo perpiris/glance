@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Data.Common;
 using System.Globalization;
 
@@ -8,15 +9,23 @@ using Glance.Core.History;
 using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Settings;
+using Glance.Providers.SqlServer;
 
 namespace Glance.App.ViewModels;
 
 public sealed class MainViewModel : ObservableObject
 {
-    private readonly IDatabaseProvider _provider;
+    /// <summary>
+    /// The provider of database files, which <see cref="OpenCommand"/> opens.
+    /// </summary>
+    public const string FileProviderId = "sqlite";
+
+    private readonly IReadOnlyList<IDatabaseProvider> _providers;
     private readonly ConnectionStore _connectionStore;
+    private readonly ICredentialStore _credentials;
     private readonly QueryHistory _history;
     private readonly Func<Task<string?>> _pickDatabaseFile;
+    private readonly Func<Task<SqlServerLogin?>> _askForSqlServer;
     private readonly Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> _pickSaveFile;
     private readonly Func<string, Task<TransactionChoice>> _askToEndTransaction;
     private readonly List<DatabaseViewModel> _databases = [];
@@ -24,10 +33,12 @@ public sealed class MainViewModel : ObservableObject
     private ConnectionProfile? _profileToOpen;
     private int _lastQueryNumber;
 
-    /// <param name="provider">The provider that opens the database files.</param>
+    /// <param name="providers">The providers. A profile uses the provider whose <see cref="IDatabaseProvider.Id"/> it names.</param>
     /// <param name="connectionStore">Keeps the recent connections.</param>
+    /// <param name="credentials">Keeps the passwords of the connections.</param>
     /// <param name="history">Keeps the runs of all tabs.</param>
     /// <param name="pickDatabaseFile">Asks the user for a file. Returns <see langword="null"/> if the user cancels.</param>
+    /// <param name="askForSqlServer">Asks the user for a SQL Server and a login. Returns <see langword="null"/> if the user cancels.</param>
     /// <param name="pickSaveFile">
     /// Asks the user where to save a file. Gets a suggested file name without an extension, and the file types.
     /// Returns <see langword="null"/> if the user cancels.
@@ -36,26 +47,33 @@ public sealed class MainViewModel : ObservableObject
     /// Asks the user to commit or roll back the open transaction of a tab. Gets the tab header.
     /// </param>
     public MainViewModel(
-        IDatabaseProvider provider,
+        IReadOnlyList<IDatabaseProvider> providers,
         ConnectionStore connectionStore,
+        ICredentialStore credentials,
         QueryHistory history,
         Func<Task<string?>> pickDatabaseFile,
+        Func<Task<SqlServerLogin?>> askForSqlServer,
         Func<string, IReadOnlyList<FileTypeChoice>, Task<string?>> pickSaveFile,
         Func<string, Task<TransactionChoice>> askToEndTransaction)
     {
-        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(connectionStore);
+        ArgumentNullException.ThrowIfNull(credentials);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(pickDatabaseFile);
+        ArgumentNullException.ThrowIfNull(askForSqlServer);
         ArgumentNullException.ThrowIfNull(pickSaveFile);
         ArgumentNullException.ThrowIfNull(askToEndTransaction);
-        _provider = provider;
+        _providers = providers;
         _connectionStore = connectionStore;
+        _credentials = credentials;
         _history = history;
         _pickDatabaseFile = pickDatabaseFile;
+        _askForSqlServer = askForSqlServer;
         _pickSaveFile = pickSaveFile;
         _askToEndTransaction = askToEndTransaction;
         OpenCommand = new AsyncRelayCommand(OpenAsync);
+        ConnectSqlServerCommand = new AsyncRelayCommand(ConnectSqlServerAsync);
         ExportSchemaCommand = new AsyncRelayCommand(_ => ExportSchemaAsync(SelectedTab?.Database), () => SelectedTab is not null);
     }
 
@@ -63,6 +81,11 @@ public sealed class MainViewModel : ObservableObject
     /// Asks the user for a database file and opens it beside the open databases.
     /// </summary>
     public AsyncRelayCommand OpenCommand { get; }
+
+    /// <summary>
+    /// Asks the user for a SQL Server and a SQL login, and opens the database beside the open databases.
+    /// </summary>
+    public AsyncRelayCommand ConnectSqlServerCommand { get; }
 
     /// <summary>
     /// The recently opened databases, newest first.
@@ -149,7 +172,7 @@ public sealed class MainViewModel : ObservableObject
     {
         get;
         private set => SetProperty(ref field, value);
-    } = "Open a SQLite database file.";
+    } = "Open a SQLite database file or connect to a SQL Server.";
 
     /// <summary>
     /// Reads the recent connections. Call it 1 time at startup.
@@ -282,7 +305,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        if (await AddTabAsync(database, "", schemaObject.Name) is { } tab)
+        if (await AddTabAsync(database, "", schemaObject.Schema is { } schema ? $"{schema}.{schemaObject.Name}" : schemaObject.Name) is { } tab)
         {
             await tab.OpenTableAsync(schemaObject);
         }
@@ -326,7 +349,7 @@ public sealed class MainViewModel : ObservableObject
     public async Task OpenFromHistoryAsync(HistoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        ConnectionProfile profile = new(Path.GetFileName(entry.DataSource), _provider.Id, entry.DataSource);
+        ConnectionProfile profile = new(entry.ConnectionName ?? Path.GetFileName(entry.DataSource), entry.ProviderId ?? FileProviderId, entry.DataSource);
         if (await GetOrOpenDatabaseAsync(profile, CancellationToken.None) is { } database)
         {
             await AddTabAsync(database, entry.Sql);
@@ -354,7 +377,7 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(_provider, database.Connection, CancellationToken.None);
+            IReadOnlyList<ExportedObject> objects = await SchemaExport.ReadAsync(database.Provider, database.Connection, CancellationToken.None);
             string text = Path.GetExtension(path).ToUpperInvariant() switch
             {
                 ".MD" => SchemaExport.ToMarkdown(name, objects),
@@ -393,6 +416,12 @@ public sealed class MainViewModel : ObservableObject
     public async Task SetExposedAsync(DatabaseViewModel database, bool isExposed)
     {
         ArgumentNullException.ThrowIfNull(database);
+        if (!database.CanBeExposed)
+        {
+            Status = $"Agents cannot read {database.Profile.Name} yet: agent access to SQL Server needs a read-only login.";
+            return;
+        }
+
         try
         {
             await _connectionStore.SetExposedAsync(database.Profile, isExposed, CancellationToken.None);
@@ -435,11 +464,11 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Finds the database of a tree node: the node itself, or a node 2 levels below the root (a table or a view).
+    /// Finds the database of a tree node: the root node of the database, or a table or view of it.
     /// </summary>
     private DatabaseViewModel? FindDatabase(SchemaNodeViewModel node)
     {
-        return node.Database ?? _databases.FirstOrDefault(d => d.Node.Children.Any(folder => folder.Children.Contains(node)));
+        return node.Database ?? _databases.FirstOrDefault(d => d.Contains(node));
     }
 
     /// <param name="database">The database of the tab.</param>
@@ -448,7 +477,7 @@ public sealed class MainViewModel : ObservableObject
     /// <returns>The new tab, or <see langword="null"/> if the connection fails.</returns>
     private async Task<QueryTabViewModel?> AddTabAsync(DatabaseViewModel database, string sql, string? name = null)
     {
-        DbConnection connection = _provider.CreateConnection(database.Profile, isReadOnly: false);
+        DbConnection connection = database.Provider.CreateConnection(database.Profile, isReadOnly: false);
         try
         {
             await connection.OpenAsync();
@@ -466,7 +495,7 @@ public sealed class MainViewModel : ObservableObject
             name = string.Create(CultureInfo.CurrentCulture, $"Query {_lastQueryNumber}");
         }
 
-        QueryTabViewModel tab = new(name, sql, database, _provider, connection, _history, _pickSaveFile, _askToEndTransaction);
+        QueryTabViewModel tab = new(name, sql, database, database.Provider, connection, _history, _pickSaveFile, _askToEndTransaction);
         tab.SchemaChanged += OnSchemaChanged;
         Tabs.Add(tab);
         SelectedTab = tab;
@@ -502,7 +531,7 @@ public sealed class MainViewModel : ObservableObject
                 return;
             }
 
-            profile = new ConnectionProfile(Path.GetFileName(path), _provider.Id, path);
+            profile = new ConnectionProfile(Path.GetFileName(path), FileProviderId, path);
         }
 
         if (_databases.FirstOrDefault(d => d.IsSame(profile)) is { } open)
@@ -527,6 +556,43 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private async Task ConnectSqlServerAsync(CancellationToken cancellationToken)
+    {
+        if (await _askForSqlServer() is not { } login)
+        {
+            return;
+        }
+
+        ConnectionProfile profile = SqlServerProvider.CreateProfile(login.Server, login.Database, login.Login, login.TrustServerCertificate);
+        try
+        {
+            // The provider reads the password from the store when it connects, so the password is saved first.
+            _credentials.SavePassword(profile, login.Password);
+        }
+        catch (Win32Exception exception)
+        {
+            Status = $"Cannot save the password in the Windows Credential Manager: {exception.Message}";
+            return;
+        }
+
+        if (await GetOrOpenDatabaseAsync(profile, cancellationToken) is { } database)
+        {
+            await NewTabAsync(database);
+        }
+        else
+        {
+            try
+            {
+                // A password that did not work is not kept.
+                _credentials.DeletePassword(profile);
+            }
+            catch (Win32Exception)
+            {
+                // The status line already shows why the connection failed. A password that stays does no harm.
+            }
+        }
+    }
+
     /// <returns>The database, or <see langword="null"/> if it cannot open.</returns>
     private async Task<DatabaseViewModel?> GetOrOpenDatabaseAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
@@ -535,10 +601,17 @@ public sealed class MainViewModel : ObservableObject
             return open;
         }
 
+        if (_providers.FirstOrDefault(p => p.Id == profile.ProviderId) is not { } provider)
+        {
+            Status = $"Cannot open {profile.Name}: Glance has no provider for '{profile.ProviderId}'.";
+            return null;
+        }
+
         DatabaseViewModel database;
         try
         {
-            database = await DatabaseViewModel.OpenAsync(_provider, profile, cancellationToken);
+            Status = $"Opening {profile.Name}…";
+            database = await DatabaseViewModel.OpenAsync(provider, profile, cancellationToken);
         }
         catch (DbException exception)
         {
@@ -552,7 +625,7 @@ public sealed class MainViewModel : ObservableObject
         _databases.Add(database);
         SchemaNodes.Add(database.Node);
         OnPropertyChanged(nameof(IsDatabaseOpen));
-        Status = $"{profile.Name}: {database.Node.Children.Sum(folder => folder.Children.Count)} tables and views";
+        Status = $"{profile.Name}: {database.ObjectCount} tables and views";
         await AddRecentAsync(profile);
         return database;
     }

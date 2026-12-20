@@ -3,19 +3,53 @@ using System.Globalization;
 
 using Glance.Core.Providers;
 using Glance.Core.Schema;
+using Glance.Core.Settings;
 
 using Microsoft.Data.SqlClient;
 
 namespace Glance.Providers.SqlServer;
 
-public sealed class SqlServerProvider : IDatabaseProvider
+/// <param name="credentials">
+/// Gives the password of a connection. If it has none, the connection string of the profile is used as it is.
+/// </param>
+public sealed class SqlServerProvider(ICredentialStore? credentials = null) : IDatabaseProvider
 {
     /// <summary>
     /// The schema of an object that has no schema in its <see cref="SchemaObject"/>.
     /// </summary>
     public const string DefaultSchema = "dbo";
 
-    public string Id => "sqlserver";
+    public const string ProviderId = "sqlserver";
+
+    public string Id => ProviderId;
+
+    /// <summary>
+    /// Makes the profile of a connection with a SQL login. The profile has no password: save the password in an
+    /// <see cref="ICredentialStore"/>.
+    /// </summary>
+    /// <param name="server">The server, for example <c>localhost</c> or <c>127.0.0.1,14330</c>.</param>
+    /// <param name="database">The database, or empty for the default database of the login.</param>
+    /// <param name="login">The SQL login.</param>
+    /// <param name="trustServerCertificate">
+    /// If <see langword="true"/>, the connection accepts a certificate that Windows does not trust, for example the
+    /// self-signed certificate of a local container.
+    /// </param>
+    public static ConnectionProfile CreateProfile(string server, string database, string login, bool trustServerCertificate)
+    {
+        SqlConnectionStringBuilder builder = new()
+        {
+            DataSource = server,
+            UserID = login,
+            TrustServerCertificate = trustServerCertificate,
+        };
+        if (database.Length > 0)
+        {
+            builder.InitialCatalog = database;
+        }
+
+        string name = database.Length > 0 ? $"{database} ({server})" : server;
+        return new ConnectionProfile(name, ProviderId, builder.ConnectionString);
+    }
 
     public bool IsLockError(DbException exception)
     {
@@ -53,6 +87,11 @@ public sealed class SqlServerProvider : IDatabaseProvider
         }
 
         SqlConnectionStringBuilder builder = new(profile.DataSource) { ApplicationName = "Glance" };
+        if (credentials?.GetPassword(profile) is { } password)
+        {
+            builder.Password = password;
+        }
+
         return new SqlConnection(builder.ConnectionString);
     }
 

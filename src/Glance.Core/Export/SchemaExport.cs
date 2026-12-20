@@ -14,22 +14,71 @@ namespace Glance.Core.Export;
 public static class SchemaExport
 {
     /// <summary>
-    /// Reads every table and view, tables first, so that a view comes after the tables it uses.
+    /// Reads every table and view, tables first, so that a view comes after the tables it uses. A table comes after the
+    /// tables that its foreign keys refer to, so the SQL export runs on SQL Server, which needs the referred table first.
     /// </summary>
     public static async Task<IReadOnlyList<ExportedObject>> ReadAsync(IDatabaseProvider provider, DbConnection connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
         DatabaseSchema schema = await provider.GetSchemaAsync(connection, cancellationToken);
-        List<ExportedObject> objects = [];
-        foreach (SchemaObject schemaObject in schema.Objects.OrderBy(o => o.Kind == SchemaObjectKind.Table ? 0 : 1))
+        List<ExportedObject> tables = [];
+        List<ExportedObject> views = [];
+        foreach (SchemaObject schemaObject in schema.Objects)
         {
             ObjectDetails details = await provider.GetObjectDetailsAsync(connection, schemaObject, cancellationToken);
             string ddl = await provider.GetDdlAsync(connection, schemaObject, cancellationToken);
-            objects.Add(new ExportedObject(schemaObject, details, ddl));
+            (schemaObject.Kind == SchemaObjectKind.Table ? tables : views).Add(new ExportedObject(schemaObject, details, ddl));
         }
 
-        return objects;
+        return [.. OrderByForeignKeys(tables), .. views];
+    }
+
+    /// <summary>
+    /// Puts each table after the tables that it refers to, and keeps the order of the schema where it can. A table that
+    /// refers to itself, or tables that refer to each other, keep the order of the schema.
+    /// </summary>
+    private static List<ExportedObject> OrderByForeignKeys(List<ExportedObject> tables)
+    {
+        // ForeignKeyInfo.ReferencedTable has the schema if the database has schemas, for example "sales.Orders".
+        Dictionary<string, ExportedObject> byName = new(StringComparer.OrdinalIgnoreCase);
+        foreach (ExportedObject table in tables)
+        {
+            byName.TryAdd(NameOf(table.SchemaObject), table);
+        }
+
+        List<ExportedObject> ordered = [];
+        HashSet<ExportedObject> visited = [];
+        foreach (ExportedObject table in tables)
+        {
+            Visit(table);
+        }
+
+        return ordered;
+
+        void Visit(ExportedObject table)
+        {
+            // The table is marked before its references, so a cycle ends here.
+            if (!visited.Add(table))
+            {
+                return;
+            }
+
+            foreach (ForeignKeyInfo foreignKey in table.Details.ForeignKeys)
+            {
+                if (byName.TryGetValue(foreignKey.ReferencedTable, out ExportedObject? referenced))
+                {
+                    Visit(referenced);
+                }
+            }
+
+            ordered.Add(table);
+        }
+    }
+
+    private static string NameOf(SchemaObject schemaObject)
+    {
+        return schemaObject.Schema is { } schema ? $"{schema}.{schemaObject.Name}" : schemaObject.Name;
     }
 
     /// <summary>

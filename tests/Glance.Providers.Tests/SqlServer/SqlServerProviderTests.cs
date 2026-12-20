@@ -1,6 +1,10 @@
 using System.Data.Common;
 
+using Glance.Core.Export;
+using Glance.Core.Providers;
+using Glance.Core.Query;
 using Glance.Core.Schema;
+using Glance.Core.Settings;
 using Glance.Providers.SqlServer;
 
 using Microsoft.Data.SqlClient;
@@ -166,20 +170,16 @@ public class SqlServerProviderTests
     }
 
     /// <summary>
-    /// Runs the DDL of every table and view of GlanceSample in a new, empty database, then compares the DDL of the copy
-    /// with the DDL of GlanceSample. The copy is dropped at the end.
+    /// Runs the SQL export of GlanceSample in a new, empty database, batch after batch in 1 pass, then compares the
+    /// DDL and the details of the copy with GlanceSample. The copy is dropped at the end.
     /// </summary>
     [Fact]
-    public async Task GetDdlAsyncMakesTheSameObjectsInAnEmptyDatabase()
+    public async Task TheSqlExportMakesTheSameObjectsInAnEmptyDatabase()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         await using DbConnection source = await SqlServerTestServer.OpenAsync();
-        IReadOnlyList<SchemaObject> objects = [.. (await _provider.GetSchemaAsync(source, cancellationToken)).Objects.OrderBy(o => o.Kind)];
-        Dictionary<SchemaObject, string> ddl = [];
-        foreach (SchemaObject schemaObject in objects)
-        {
-            ddl[schemaObject] = await _provider.GetDdlAsync(source, schemaObject, cancellationToken);
-        }
+        IReadOnlyList<ExportedObject> original = await SchemaExport.ReadAsync(_provider, source, cancellationToken);
+        string script = SchemaExport.ToSql("GlanceSample", original);
 
         string copyName = $"GlanceDdlCopy_{Guid.NewGuid():N}";
         await RunAsync(source, $"CREATE DATABASE [{copyName}];", cancellationToken);
@@ -193,18 +193,86 @@ public class SqlServerProviderTests
             await RunAsync(copy, "CREATE TYPE dbo.Email FROM nvarchar(254) NOT NULL;", cancellationToken);
             await RunAsync(copy, "CREATE SEQUENCE sales.InvoiceNumber AS int START WITH 100001;", cancellationToken);
 
-            await RunAllAsync(copy, objects, ddl, cancellationToken);
-
-            foreach (SchemaObject schemaObject in objects)
+            foreach (string batch in _provider.SplitBatches(script))
             {
-                Assert.Equal(ddl[schemaObject], await _provider.GetDdlAsync(copy, schemaObject, cancellationToken));
+                await RunAsync(copy, batch, cancellationToken);
             }
+
+            IReadOnlyList<ExportedObject> copied = await SchemaExport.ReadAsync(_provider, copy, cancellationToken);
+            Assert.Equal(original.Select(o => o.Ddl), copied.Select(o => o.Ddl));
+            Assert.Equal(SchemaExport.ToJson("GlanceSample", original), SchemaExport.ToJson("GlanceSample", copied));
         }
         finally
         {
             SqlConnection.ClearAllPools();
             await RunAsync(source, $"ALTER DATABASE [{copyName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{copyName}];", CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task GetDdlAsyncWritesOnlyACommentForAHistoryTable()
+    {
+        await using DbConnection connection = await SqlServerTestServer.OpenAsync();
+
+        string ddl = await _provider.GetDdlAsync(connection, new SchemaObject("EmployeesHistory", SchemaObjectKind.Table, "hr"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("-- [hr].[EmployeesHistory] is the history table of [hr].[Employees]. The DDL of [hr].[Employees] creates it.", ddl);
+    }
+
+    /// <summary>
+    /// GlanceSample has every column type, also the CLR types (<c>hierarchyid</c>, <c>geography</c>, <c>geometry</c>).
+    /// </summary>
+    [Fact]
+    public async Task TheQueryReaderReadsEveryTableAndView()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using DbConnection connection = await SqlServerTestServer.OpenAsync();
+
+        foreach (SchemaObject schemaObject in (await _provider.GetSchemaAsync(connection, cancellationToken)).Objects)
+        {
+            string name = $"{_provider.QuoteIdentifier(schemaObject.Schema!)}.{_provider.QuoteIdentifier(schemaObject.Name)}";
+            await using QueryResultReader reader = await QueryResultReader.ExecuteAsync(connection, $"SELECT * FROM {name};", cancellationToken);
+            Assert.NotNull(await reader.ReadPageAsync(1000, cancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task TheQueryReaderReadsAClrTypeAsBytesAndABigDecimalAsText()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using DbConnection connection = await SqlServerTestServer.OpenAsync();
+
+        await using QueryResultReader reader = await QueryResultReader.ExecuteAsync(
+            connection, "SELECT HierarchyIdValue, DecimalValue FROM dbo.TypeSamples WHERE Id IN (1, 2) ORDER BY Id;", cancellationToken);
+        IReadOnlyList<object?[]> rows = await reader.ReadPageAsync(10, cancellationToken);
+
+        Assert.Equal(Convert.FromHexString("5B40"), rows[0][0]);
+        Assert.Equal(12345.6789012345m, rows[0][1]);
+        Assert.Equal("9999999999999999999999999999.9999999999", rows[1][1]);
+    }
+
+    [Fact]
+    public void CreateProfileMakesAConnectionStringWithoutAPassword()
+    {
+        ConnectionProfile profile = SqlServerProvider.CreateProfile("127.0.0.1,14330", "GlanceSample", "sa", trustServerCertificate: true);
+
+        Assert.Equal("GlanceSample (127.0.0.1,14330)", profile.Name);
+        Assert.Equal(SqlServerProvider.ProviderId, profile.ProviderId);
+        Assert.Equal("Data Source=127.0.0.1,14330;Initial Catalog=GlanceSample;User ID=sa;Trust Server Certificate=True", profile.DataSource);
+        Assert.Equal("localhost", SqlServerProvider.CreateProfile("localhost", "", "sa", trustServerCertificate: false).Name);
+    }
+
+    [Fact]
+    public async Task CreateConnectionUsesThePasswordOfTheCredentialStore()
+    {
+        SqlConnectionStringBuilder sample = new(SqlServerTestServer.ConnectionString);
+        ConnectionProfile profile = SqlServerProvider.CreateProfile(sample.DataSource, sample.InitialCatalog, sample.UserID, trustServerCertificate: true);
+        MemoryCredentialStore credentials = new();
+        credentials.SavePassword(profile, sample.Password);
+
+        await using DbConnection connection = await SqlServerTestServer.OpenAsync(profile, new SqlServerProvider(credentials));
+
+        Assert.Equal(System.Data.ConnectionState.Open, connection.State);
     }
 
     [Fact]
@@ -259,43 +327,6 @@ public class SqlServerProviderTests
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10));
     }
 
-    // Some objects need another object first, for example a foreign key needs its table. The method runs the DDL of
-    // each object, and runs it again later if the first statement fails. A system-versioned table makes its history
-    // table, so the DDL of the history table then fails with error 2714: the object exists.
-    private async Task RunAllAsync(DbConnection connection, IReadOnlyList<SchemaObject> objects, Dictionary<SchemaObject, string> ddl, CancellationToken cancellationToken)
-    {
-        List<SchemaObject> waiting = [.. objects];
-        for (int pass = 0; pass < objects.Count && waiting.Count > 0; pass++)
-        {
-            foreach (SchemaObject schemaObject in waiting.ToList())
-            {
-                IReadOnlyList<string> batches = _provider.SplitBatches(ddl[schemaObject]);
-                try
-                {
-                    await RunAsync(connection, batches[0], cancellationToken);
-                }
-                catch (SqlException exception) when (exception.Number != 2714)
-                {
-                    continue;
-                }
-                catch (SqlException)
-                {
-                    waiting.Remove(schemaObject);
-                    continue;
-                }
-
-                foreach (string batch in batches.Skip(1))
-                {
-                    await RunAsync(connection, batch, cancellationToken);
-                }
-
-                waiting.Remove(schemaObject);
-            }
-        }
-
-        Assert.Empty(waiting);
-    }
-
     private static async Task RunAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
     {
         await using DbCommand command = connection.CreateCommand();
@@ -304,5 +335,28 @@ public class SqlServerProviderTests
         while (await reader.NextResultAsync(cancellationToken))
         {
         }
+    }
+}
+
+/// <summary>
+/// Keeps the passwords in memory, in place of the Windows Credential Manager.
+/// </summary>
+internal sealed class MemoryCredentialStore : ICredentialStore
+{
+    private readonly Dictionary<ConnectionProfile, string> _passwords = [];
+
+    public string? GetPassword(ConnectionProfile profile)
+    {
+        return _passwords.GetValueOrDefault(profile);
+    }
+
+    public void SavePassword(ConnectionProfile profile, string password)
+    {
+        _passwords[profile] = password;
+    }
+
+    public void DeletePassword(ConnectionProfile profile)
+    {
+        _passwords.Remove(profile);
     }
 }

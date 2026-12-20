@@ -10,6 +10,7 @@ using Glance.Core.Mvvm;
 using Glance.Core.Providers;
 using Glance.Core.Settings;
 using Glance.Providers.Sqlite;
+using Glance.Providers.SqlServer;
 
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -39,11 +40,14 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         _settingsStore = new SettingsStore(_paths);
+        WindowsCredentialStore credentials = new();
         ViewModel = new MainViewModel(
-            new SqliteProvider(),
+            [new SqliteProvider(), new SqlServerProvider(credentials)],
             new ConnectionStore(_paths),
+            credentials,
             new QueryHistory(_paths),
             PickDatabaseFileAsync,
+            AskForSqlServerAsync,
             PickSaveFileAsync,
             AskToEndTransactionAsync);
         InitializeComponent();
@@ -205,6 +209,8 @@ public sealed partial class MainWindow : Window
             item.IsEnabled = tab is not null;
         }
 
+        ExposeItem.IsEnabled = tab?.Database.CanBeExposed == true;
+
         UpdateTabMenuState();
     }
 
@@ -237,7 +243,7 @@ public sealed partial class MainWindow : Window
 
         if (RecentMenu.Items.Count == 0)
         {
-            RecentMenu.Items.Add(new MenuFlyoutItem { Text = "No recent files", IsEnabled = false });
+            RecentMenu.Items.Add(new MenuFlyoutItem { Text = "No recent connections", IsEnabled = false });
         }
     }
 
@@ -371,6 +377,41 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    private async Task<SqlServerLogin?> AskForSqlServerAsync()
+    {
+        TextBox server = new() { Header = "Server", PlaceholderText = "localhost or host,port" };
+        TextBox database = new() { Header = "Database", PlaceholderText = "Empty for the default database of the login" };
+        TextBox login = new() { Header = "Login" };
+        PasswordBox password = new() { Header = "Password" };
+        CheckBox trust = new() { Content = "Trust the server certificate" };
+        ToolTipService.SetToolTip(trust, "Accept a certificate that Windows does not trust, for example the self-signed certificate of a local container.");
+        ContentDialog dialog = new()
+        {
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = ((FrameworkElement)Content).ActualTheme,
+            Title = "Connect to SQL Server",
+            Content = new StackPanel { Spacing = 12, MinWidth = 360, Children = { server, database, login, password, trust } },
+            PrimaryButtonText = "Connect",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false,
+        };
+
+        // The password is saved in the Windows Credential Manager, never in connections.json.
+        void Validate()
+        {
+            dialog.IsPrimaryButtonEnabled = server.Text.Trim().Length > 0 && login.Text.Trim().Length > 0 && password.Password.Length > 0;
+        }
+
+        server.TextChanged += (_, _) => Validate();
+        login.TextChanged += (_, _) => Validate();
+        password.PasswordChanged += (_, _) => Validate();
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary
+            ? new SqlServerLogin(server.Text.Trim(), database.Text.Trim(), login.Text.Trim(), password.Password, trust.IsChecked == true)
+            : null;
+    }
+
     private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         foreach (QueryTabViewModel tab in e.OldItems?.OfType<QueryTabViewModel>() ?? [])
@@ -470,7 +511,7 @@ public sealed partial class MainWindow : Window
         AddMenuItem(menu, "New query", () => _ = ViewModel.NewTabAsync(database));
         AddMenuItem(menu, "Export schema…", () => _ = ViewModel.ExportSchemaAsync(database));
         menu.Items.Add(CreateColorMenu(database));
-        ToggleMenuFlyoutItem expose = new() { Text = "Expose to agents", IsChecked = database.IsExposed };
+        ToggleMenuFlyoutItem expose = new() { Text = "Expose to agents", IsChecked = database.IsExposed, IsEnabled = database.CanBeExposed };
         expose.Click += (_, _) => _ = ViewModel.SetExposedAsync(database, expose.IsChecked);
         menu.Items.Add(expose);
         menu.Items.Add(new MenuFlyoutSeparator());

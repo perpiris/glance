@@ -71,6 +71,29 @@ public sealed class QueryHistoryTests : IAppPaths, IDisposable
         Assert.Equal(QueryHistory.MaxEntries, File.ReadAllLines(FilePath).Length);
     }
 
+    [Fact]
+    public async Task KeepsTheProviderAndTheConnectionName()
+    {
+        HistoryEntry entry = Entry("SELECT 1") with { ProviderId = "sqlserver", ConnectionName = "GlanceSample (localhost)" };
+        await _history.AddAsync(entry, TestContext.Current.CancellationToken);
+
+        Assert.Equal([entry], await _history.GetAllAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ReadsALineOfAnOlderVersionWithoutTheProvider()
+    {
+        Directory.CreateDirectory(DataFolder);
+        await File.WriteAllTextAsync(
+            FilePath,
+            """{"time":"2026-12-19T10:30:00+02:00","dataSource":"C:\\data\\chinook.db","sql":"SELECT 1","durationMilliseconds":12,"error":null}""",
+            TestContext.Current.CancellationToken);
+
+        HistoryEntry entry = Assert.Single(await _history.GetAllAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(Entry("SELECT 1"), entry);
+    }
+
     private static HistoryEntry Entry(string sql)
     {
         return new HistoryEntry(new DateTimeOffset(2026, 12, 19, 10, 30, 0, TimeSpan.FromHours(2)), @"C:\data\chinook.db", sql, 12, null);

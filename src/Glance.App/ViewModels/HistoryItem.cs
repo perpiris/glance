@@ -18,7 +18,7 @@ public sealed class HistoryItem(HistoryEntry entry)
     /// </summary>
     public string Detail => string.Join(
         " · ",
-        Path.GetFileName(Entry.DataSource),
+        Entry.ConnectionName ?? Path.GetFileName(Entry.DataSource),
         Entry.Time.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
         Entry.Error ?? $"{Entry.DurationMilliseconds:N0} ms");
 }

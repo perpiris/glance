@@ -111,6 +111,8 @@ A package that a permitted package brings in may be used directly when there is 
 
 The SQL Server provider reads metadata and writes DDL from the `sys.*` views. It does not use SMO (`Microsoft.SqlServer.Management.Smo`): SMO is large, it is not in the stack table, and the `sys.*` views give everything that the provider needs.
 
+Passwords never go to `connections.json`. A SQL Server profile keeps a connection string without the password, and `ICredentialStore` (Core) gives the password when the provider connects. In the app, `WindowsCredentialStore` keeps it in the Windows Credential Manager as a generic credential with the target `Glance:{provider}:{data source}`. It calls `advapi32.dll` with `DllImport`, not `LibraryImport`: `LibraryImport` needs `AllowUnsafeBlocks`, and the 4 functions need no source-generated marshalling.
+
 The SQL Server tests run against the container in `samples/sqlserver`. If no server is available, for example in CI, they are skipped. The environment variable `GLANCE_SQLSERVER` can give another connection string.
 
 `glance-mcp.exe` uses `ModelContextProtocol.Core` and not `ModelContextProtocol`. The full package adds `Microsoft.Extensions.Hosting` and finds tools through attributes and reflection. The server has 2 to 6 tools, so it registers them with plain handlers. This keeps it small and safe for Native AOT.
