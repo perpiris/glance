@@ -14,11 +14,12 @@ Glance.slnx
 │  ├─ Glance.Core                   shared logic, no UI references
 │  ├─ Glance.Mcp                    console app: MCP server for agents (stdio) → glance-mcp.exe
 │  ├─ Glance.Providers.Sqlite       Microsoft.Data.Sqlite
-│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient (milestone 6)
+│  └─ Glance.Providers.SqlServer    Microsoft.Data.SqlClient
 ├─ tests/
 │  ├─ Glance.Core.Tests
 │  └─ Glance.Providers.Tests        shared test kit every provider must pass
 ├─ samples/chinook.db               sample SQLite database (Chinook, https://github.com/lerocha/chinook-database)
+├─ samples/sqlserver/               SQL Server 2025 container (Docker) and the GlanceSample database script
 ├─ docs/                            plan, brief, ADRs
 ├─ .github/workflows/build.yml      CI: restore, build, test
 └─ global.json                      pins the .NET 10 SDK
@@ -105,6 +106,12 @@ Repository merge settings:
 Use only the packages in the stack table. For everything else, use the .NET base library or write a small class.
 
 A package that a permitted package brings in may be used directly when there is a reason. The SQLite provider calls `sqlite3_complete` from `SQLitePCLRaw`, which comes with `Microsoft.Data.Sqlite`, to split SQL text at the real statement ends. For agent connections it also calls `sqlite3_limit` (0 attached databases, so no `ATTACH` and no `VACUUM INTO`) and `sqlite3_interrupt` (to stop a query at the timeout, because `Microsoft.Data.Sqlite` does not stop a running statement on a cancel).
+
+`Directory.Packages.props` turns on transitive pinning, so a `PackageVersion` also sets the version of a package that another package brings. It pins `Microsoft.Bcl.Cryptography` 10.0.16: `Microsoft.Data.SqlClient` 8.0.0 brings 10.0.15, which has a known vulnerability, and the build fails on that warning. Remove the pin when a newer `Microsoft.Data.SqlClient` brings a fixed version.
+
+The SQL Server provider reads metadata and writes DDL from the `sys.*` views. It does not use SMO (`Microsoft.SqlServer.Management.Smo`): SMO is large, it is not in the stack table, and the `sys.*` views give everything that the provider needs.
+
+The SQL Server tests run against the container in `samples/sqlserver`. If no server is available, for example in CI, they are skipped. The environment variable `GLANCE_SQLSERVER` can give another connection string.
 
 `glance-mcp.exe` uses `ModelContextProtocol.Core` and not `ModelContextProtocol`. The full package adds `Microsoft.Extensions.Hosting` and finds tools through attributes and reflection. The server has 2 to 6 tools, so it registers them with plain handlers. This keeps it small and safe for Native AOT.
 

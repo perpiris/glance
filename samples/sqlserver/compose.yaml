@@ -1,0 +1,26 @@
+# A local SQL Server for development and the SQL Server provider tests. Start it with:
+#   docker compose -f samples/sqlserver/compose.yaml up -d
+# The passwords here are for this local container only. The port is open on 127.0.0.1 only.
+name: glance
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: "Glance-Dev-2026!"
+    ports:
+      - "127.0.0.1:14330:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+      # The scripts in this folder, for sqlcmd in the container.
+      - ./:/samples:ro
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  sqlserver-data:

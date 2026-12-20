@@ -191,12 +191,12 @@ All main parts of the window exist after milestone 3, so the design pass comes h
 **Done when:** a coding agent can explore the sample database, every query appears in `audit.db`, and a write attempt is blocked and logged.
 
 ### Milestone 6: SQL Server provider
-- [ ] `Glance.Providers.SqlServer` with Microsoft.Data.SqlClient
+- [x] `Glance.Providers.SqlServer` with Microsoft.Data.SqlClient
 - [ ] Connection dialog: Windows auth, Entra ID, SQL login
 - [ ] Credentials stored in Windows Credential Manager
 - [ ] Schemas level in the tree (`dbo`, ...)
 - [ ] `GO` batch splitting, multiple result sets, messages pane (PRINT, rows affected)
-- [ ] DDL generation from `sys.*` (evaluate SMO)
+- [x] DDL generation from `sys.*` (no SMO, see [ADR 0000](adr/0000-solution-structure-and-stack.md#packages))
 - [ ] Agent access through a dedicated read-only login
 - [ ] Column masking for agents
 - [ ] Shareable connection profiles (no secrets) for team use

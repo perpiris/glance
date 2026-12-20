@@ -1,7 +1,7 @@
 namespace Glance.Core.Schema;
 
 /// <summary>
-/// The parts of a table or a view. A view has columns only.
+/// The parts of a table or a view. In SQLite, a view has columns only. In SQL Server, a view can also have indexes and triggers.
 /// </summary>
 /// <param name="Columns">The columns, in table order.</param>
 /// <param name="ForeignKeys">The foreign keys.</param>

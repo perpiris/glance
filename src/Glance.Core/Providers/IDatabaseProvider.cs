@@ -27,14 +27,14 @@ public interface IDatabaseProvider
 
     /// <summary>
     /// Splits a SQL text into parts that run one after another, each as its own command.
-    /// SQLite: 1 statement for each part. SQL Server (later): split on <c>GO</c>.
+    /// SQLite: 1 statement for each part. SQL Server: 1 batch for each part, split on <c>GO</c> lines. A batch can hold many statements.
     /// Parts that contain only white space or only <c>;</c> are not returned.
     /// </summary>
     IReadOnlyList<string> SplitBatches(string sql);
 
     /// <summary>
     /// Quotes a table or column name, so that it is safe to put into SQL text.
-    /// SQLite: <c>"name"</c>. SQL Server (later): <c>[name]</c>.
+    /// SQLite: <c>"name"</c>. SQL Server: <c>[name]</c>.
     /// </summary>
     string QuoteIdentifier(string name);
 
@@ -72,6 +72,7 @@ public interface IDatabaseProvider
 
     /// <summary>
     /// Returns the SQL that creates a table or view, then its indexes and triggers. Each statement ends with <c>;</c>.
+    /// SQL Server: a <c>GO</c> line follows each statement, because <c>CREATE VIEW</c> and <c>CREATE TRIGGER</c> must start a batch.
     /// </summary>
     Task<string> GetDdlAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
 }
